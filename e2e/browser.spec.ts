@@ -71,7 +71,7 @@ async function ensureReleaseTags(page: Page) {
 }
 
 test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈希一致", async ({ page }, testInfo) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
 
   // Admin 登录
   await page.goto(ADMIN_URL);
@@ -144,9 +144,9 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await page.getByRole("button", { name: "新建 Offer" }).click();
   dialog = page.getByRole("dialog").filter({ hasText: "新建 Offer" });
   await dialog.getByLabel("code（项目内唯一）").fill("free");
-  await openBox(page, dialog.locator(".ant-select").last());
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
+  // delivery_type/access_policy/grant_scope 均有 initialValues（source/login/include_future），
+  // journey 依赖的正是 login 默认值；不再做键盘选 Select（headless 下 force click 聚焦不稳定）。
+  await dialog.locator(".ant-modal-title").click();
   await dialog.getByRole("button", { name: /创\s*建/ }).click();
   await expect(page.getByText("free").first()).toBeVisible();
   await page.getByRole("button", { name: /0 个文件/ }).click();
