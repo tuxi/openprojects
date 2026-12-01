@@ -11,6 +11,7 @@
 """
 import hashlib
 import json
+import re
 import os
 import subprocess
 import sys
@@ -101,8 +102,8 @@ def main():
     media = call("GET", f"/admin/api/projects/{pid}/media")
     if not media:
         upload(pid, "/tmp/ctp-build.png", "media", {
-            "media_kind": "image", "media_purpose": "technical", "width": 1180, "height": 680,
-            "caption": "swift build 终端输出（2026-11-30 实机执行，日志未编辑）",
+            "media_kind": "image", "media_purpose": "technical", "width": 1600, "height": 900,
+            "caption": "swift build --disable-sandbox 终端输出（2026-12-01 实机执行，日志未编辑）",
         })
         print("media uploaded")
 
@@ -129,16 +130,19 @@ def main():
         entry = subprocess.run(
             ["git", "-C", REPO, "log", "-1", "--format=%H %ad", "--date=iso"],
             capture_output=True, text=True).stdout.strip()
+        build_log = open("/tmp/ctp-build.log", "rb").read()
+        duration_match = re.search(rb"Build complete! \(([^)]+)\)", build_log)
+        duration = duration_match.group(1).decode() if duration_match else "见日志"
         call("POST", f"/admin/api/releases/{rel}/verifications", {
             "kind": "build",
             "result": "pass",
             "artifact_id": art,
             "environment": {"os": "macOS 27.2.1", "arch": "arm64", "swift": "6.4.2", "xcode": "27.2"},
-            "scope": {"target": "ClientToolProtocol", "command": "swift build"},
+            "scope": {"target": "ClientToolProtocol", "command": "swift build --disable-sandbox"},
             "evidence": {
-                "command": "rm -rf .build && swift build",
-                "duration": "12.08s",
-                "log_sha256": hashlib.sha256(open("/tmp/ctp-build.log", "rb").read()).hexdigest(),
+                "command": "swift build --disable-sandbox",
+                "duration": duration,
+                "log_sha256": hashlib.sha256(build_log).hexdigest(),
                 "git_commit": entry,
             },
         })
