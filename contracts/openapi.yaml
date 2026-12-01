@@ -371,6 +371,24 @@ paths:
                       data: { $ref: "#/components/schemas/AdminUser" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /admin/api/me:
+    get:
+      operationId: adminMe
+      tags: [admin]
+      summary: 当前管理端会话
+      responses:
+        "200":
+          description: 当前管理员
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /admin/api/projects:
     get:
       operationId: adminListProjects
@@ -425,7 +443,7 @@ paths:
                   - $ref: "#/components/schemas/Envelope"
                   - type: object
                     properties:
-                      data: { $ref: "#/components/schemas/AdminProject" }
+                      data: { $ref: "#/components/schemas/AdminProjectSummary" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
@@ -507,7 +525,7 @@ paths:
                   - $ref: "#/components/schemas/Envelope"
                   - type: object
                     properties:
-                      data: { $ref: "#/components/schemas/AdminProject" }
+                      data: { $ref: "#/components/schemas/AdminProjectSummary" }
         "409":
           description: 存在阻断项
           content:
@@ -523,6 +541,61 @@ paths:
                           violations:
                             type: array
                             items: { $ref: "#/components/schemas/Violation" }
+
+  /admin/api/projects/{id}/sales-status:
+    post:
+      operationId: adminSetSalesStatus
+      tags: [admin]
+      summary: 设置销售状态（停售/恢复销售），不隐含下架或禁止下载
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sales_status]
+              properties:
+                sales_status: { $ref: "#/components/schemas/SalesStatus" }
+      responses:
+        "200":
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [sales_status]
+                        properties:
+                          sales_status: { $ref: "#/components/schemas/SalesStatus" }
+
+  /admin/api/projects/{id}/delist:
+    post:
+      operationId: adminDelistProject
+      tags: [admin]
+      summary: 下架项目；已有权益仍可下载
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 已下架
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [status]
+                        properties:
+                          status: { type: string, enum: [delisted] }
 
   /admin/api/projects/{id}/releases:
     get:
@@ -595,12 +668,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [filename, size, sha256]
+              required: [project_id, filename, size, sha256, purpose]
               properties:
+                project_id: { type: string, format: uuid }
                 filename: { type: string }
                 size: { type: integer, minimum: 1 }
                 sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
-                purpose: { type: string, enum: [artifact, media, evidence] }
+                purpose: { type: string, enum: [artifact, media] }
+                content_type: { type: string }
       responses:
         "200":
           description: 暂存凭证
@@ -740,6 +815,30 @@ paths:
                         type: array
                         items: { type: string, format: uuid }
 
+  /admin/api/offers/{id}:
+    patch:
+      operationId: adminUpdateOffer
+      tags: [admin]
+      summary: 修改现有 Offer 的交付方式、获取条件、授权与上下架
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                delivery_type: { $ref: "#/components/schemas/DeliveryType" }
+                access_policy: { $ref: "#/components/schemas/AccessPolicy" }
+                grant_scope: { $ref: "#/components/schemas/GrantScope" }
+                license_id: { type: string, format: uuid, nullable: true }
+                external_url: { type: string, nullable: true }
+                is_active: { type: boolean }
+      responses:
+        "200": { description: 已更新 }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /admin/api/projects/{id}/block-downloads:
     post:
       operationId: adminBlockDownloads
@@ -845,6 +944,50 @@ paths:
         "200": { description: 已发布 }
         "422": { description: 版本没有产物，不能发布" }
 
+  /admin/api/releases/{id}/verifications:
+    post:
+      operationId: adminAddVerification
+      tags: [admin]
+      summary: 追加作者声明记录（只增不改；平台验证不由后台写入）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, result]
+              properties:
+                kind: { $ref: "#/components/schemas/VerificationKind" }
+                result: { type: string, enum: [pass, fail, unknown, skipped] }
+                environment:
+                  type: object
+                  additionalProperties: true
+                evidence:
+                  type: object
+                  additionalProperties: true
+                scope:
+                  type: object
+                  additionalProperties: true
+                artifact_id: { type: string, format: uuid, nullable: true }
+      responses:
+        "200":
+          description: 已追加
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [id]
+                        properties:
+                          id: { type: string, format: uuid }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
   /admin/api/projects/{id}/media:
     get:
       operationId: adminListMedia
@@ -864,6 +1007,60 @@ paths:
                       data:
                         type: array
                         items: { $ref: "#/components/schemas/AdminMedia" }
+
+  /admin/api/media/{id}:
+    patch:
+      operationId: adminUpdateMedia
+      tags: [admin]
+      summary: 修改媒体用途、图注、排序、主图标记
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                purpose: { $ref: "#/components/schemas/MediaPurpose" }
+                caption: { type: string, nullable: true }
+                sort: { type: integer, minimum: 0 }
+                is_primary: { type: boolean }
+      responses:
+        "200": { description: 已更新 }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: adminDeleteMedia
+      tags: [admin]
+      summary: 删除媒体记录
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: 已删除 }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/api/projects/{id}/media/order:
+    put:
+      operationId: adminReorderMedia
+      tags: [admin]
+      summary: 按 id 顺序重排媒体
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  items: { type: string, format: uuid }
+      responses:
+        "200": { description: 已重排 }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   /admin/api/projects/{id}/artifacts:
     get:
@@ -886,6 +1083,18 @@ paths:
                         type: array
                         items: { $ref: "#/components/schemas/AdminArtifact" }
 
+  /admin/api/artifacts/{id}:
+    delete:
+      operationId: adminDeleteArtifact
+      tags: [admin]
+      summary: 删除未封存版本的产物（引用检查 + 对象版本清理 + 审计）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: 已删除 }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /admin/api/projects/{id}/preview:
     get:
       operationId: adminPreview
@@ -895,6 +1104,53 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         "200": { description: 预览数据" }
+
+  /admin/api/projects/{id}/preview-token:
+    post:
+      operationId: adminCreatePreviewToken
+      tags: [admin]
+      summary: 生成 30 分钟草稿预览 token
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 预览 token 与 Web 路径
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [token, expires_at, path]
+                        properties:
+                          token: { type: string }
+                          expires_at: { type: string, format: date-time }
+                          path: { type: string }
+
+  /api/v1/preview/{token}:
+    get:
+      operationId: getPreviewProject
+      tags: [public]
+      security: []
+      summary: 用预览 token 读取草稿详情（只读）
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" } }
+      responses:
+        "200":
+          description: 草稿详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ProjectDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
 components:
   securitySchemes:
@@ -1036,6 +1292,9 @@ components:
                   field: { type: string }
                   code: { type: string }
                   message: { type: string }
+            violations:
+              type: array
+              items: { $ref: "#/components/schemas/Violation" }
             request_id: { type: string }
         meta: { $ref: "#/components/schemas/Meta" }
 
@@ -1060,6 +1319,7 @@ components:
 
     Category:
       type: object
+      required: [id, slug, name, parent_id]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -1068,6 +1328,7 @@ components:
         project_count: { type: integer }
     Tag:
       type: object
+      required: [id, slug, kind, name]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -1076,14 +1337,20 @@ components:
 
     ProjectSummary:
       type: object
-      required: [id, slug, title, maintenance_status]
+      required:
+        [id, slug, title, tagline, cover_url, cover_purpose, category, forms, tags,
+         maturity, maintenance_status, has_free_source, has_paid_source, has_demo,
+         has_repo_link, latest_release, published_at]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
         title: { type: string }
         tagline: { type: string }
         cover_url: { type: string, nullable: true }
-        category: { $ref: "#/components/schemas/Category" }
+        cover_purpose: { type: string, nullable: true }
+        category:
+          allOf: [{ $ref: "#/components/schemas/Category" }]
+          nullable: true
         forms:
           type: array
           items: { $ref: "#/components/schemas/ProjectForm" }
@@ -1096,14 +1363,20 @@ components:
         has_paid_source: { type: boolean }
         has_demo: { type: boolean }
         has_repo_link: { type: boolean }
-        latest_release: { $ref: "#/components/schemas/ReleaseBrief" }
-        published_at: { type: string, format: date-time }
+        latest_release:
+          allOf: [{ $ref: "#/components/schemas/ReleaseBrief" }]
+          nullable: true
+        published_at: { type: string, format: date-time, nullable: true }
 
     ProjectDetail:
       allOf:
         - $ref: "#/components/schemas/ProjectSummary"
         - type: object
-          required: [description_md, what_works_md, known_issues_md, offers, releases]
+          required:
+            [description_md, requirements_md, what_works_md, not_implemented_md,
+             known_issues_md, completion_note_md, development_method, source_origin,
+             source_origin_note, license_note, download_blocked,
+             download_blocked_reason, media, offers, releases]
           properties:
             description_md: { type: string }
             requirements_md: { type: string, nullable: true }
@@ -1129,7 +1402,7 @@ components:
 
     Media:
       type: object
-      required: [id, kind, purpose, url]
+      required: [id, kind, purpose, url, width, height, caption, release_id, is_primary]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -1143,7 +1416,9 @@ components:
 
     Offer:
       type: object
-      required: [id, code, delivery_type, access_policy, grant_scope]
+      required:
+        [id, code, delivery_type, access_policy, grant_scope, external_url,
+         prices, license, artifact_count]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -1160,6 +1435,7 @@ components:
         artifact_count: { type: integer, description: 交付清单条目数 }
     OfferPrice:
       type: object
+      required: [currency, amount_minor, compare_at_minor]
       properties:
         currency: { type: string, example: CNY }
         amount_minor: { type: integer }
@@ -1173,6 +1449,9 @@ components:
         compare_at_minor: { type: integer, nullable: true }
     LicenseVersion:
       type: object
+      required:
+        [id, code, version, name, seats, resale_allowed, redistribution_allowed,
+         terms_hash, summary_md]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -1186,6 +1465,7 @@ components:
 
     ReleaseBrief:
       type: object
+      required: [id, version, released_at, display_level]
       properties:
         id: { type: string, format: uuid }
         version: { type: string }
@@ -1195,6 +1475,10 @@ components:
       allOf:
         - $ref: "#/components/schemas/ReleaseBrief"
         - type: object
+          required:
+            [build_number, channel, status, download_status, build_status,
+             runtime_status, toolchain, min_os_version, notes_md, known_issues_md,
+             tags, artifacts, verification]
           properties:
             build_number: { type: string, nullable: true }
             channel: { type: string, enum: [stable, beta] }
@@ -1219,6 +1503,9 @@ components:
     VerificationView:
       type: object
       description: 三维度并列展示的数据，禁止压成一个字段
+      required:
+        [display_level, latest_build, latest_run, historical_build_pass_envs,
+         first_build_pass_at, is_stale]
       properties:
         display_level: { type: string, enum: [L0, L1, L2, L3] }
         latest_build:
@@ -1246,6 +1533,7 @@ components:
 
     ArtifactBrief:
       type: object
+      required: [id, kind, filename, bytes, sha256]
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [source, binary, resource, docs] }
@@ -1256,6 +1544,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ArtifactBrief"
         - type: object
+          required: [release_id, storage_key, storage_version_id, created_at]
           properties:
             release_id: { type: string, format: uuid }
             storage_key: { type: string }
@@ -1264,7 +1553,9 @@ components:
 
     Entitlement:
       type: object
-      required: [id, project_id, offer_id, scope, status]
+      required:
+        [id, project_id, offer_id, release_id, scope, status, source, granted_at,
+         expires_at, license, artifact_count]
       properties:
         id: { type: string, format: uuid }
         project_id: { type: string, format: uuid }
@@ -1275,11 +1566,13 @@ components:
         source: { type: string, enum: [free, purchase, grant, import] }
         granted_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time, nullable: true }
-        license: { $ref: "#/components/schemas/LicenseVersion" }
+        license:
+          allOf: [{ $ref: "#/components/schemas/LicenseVersion" }]
+          nullable: true
         artifact_count: { type: integer, description: 快照内文件数 }
     LibraryItem:
       type: object
-      required: [entitlement, project]
+      required: [entitlement, project, download_state, artifacts]
       properties:
         entitlement: { $ref: "#/components/schemas/Entitlement" }
         project: { $ref: "#/components/schemas/ProjectSummary" }
@@ -1292,6 +1585,7 @@ components:
 
     AdminProjectSummary:
       type: object
+      required: [id, slug, title, status, sales_status, block_count, warn_count, updated_at]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -1301,16 +1595,34 @@ components:
         block_count: { type: integer }
         warn_count: { type: integer }
         updated_at: { type: string, format: date-time }
+        forms:
+          type: array
+          items: { $ref: "#/components/schemas/ProjectForm" }
+        maturity: { $ref: "#/components/schemas/Maturity" }
+        maintenance_status: { $ref: "#/components/schemas/MaintenanceStatus" }
+        development_method: { $ref: "#/components/schemas/DevelopmentMethod" }
+        source_origin: { $ref: "#/components/schemas/SourceOrigin" }
     AdminProject:
       allOf:
         - $ref: "#/components/schemas/AdminProjectSummary"
         - type: object
+          required:
+            [default_locale, primary_category_id, forms, tag_slugs, maturity,
+             maintenance_status, development_method, source_origin,
+             source_origin_note, license_note, translations, download_blocked,
+             download_blocked_reason, is_featured, has_draft, draft_updated_at]
           properties:
             default_locale: { $ref: "#/components/schemas/Locale" }
             primary_category_id: { type: string, format: uuid, nullable: true }
             forms:
               type: array
               items: { $ref: "#/components/schemas/ProjectForm" }
+            tag_slugs:
+              type: array
+              items: { type: string }
+            is_featured: { type: boolean }
+            has_draft: { type: boolean }
+            draft_updated_at: { type: string, format: date-time, nullable: true }
             maturity: { $ref: "#/components/schemas/Maturity" }
             maintenance_status: { $ref: "#/components/schemas/MaintenanceStatus" }
             development_method: { $ref: "#/components/schemas/DevelopmentMethod" }
@@ -1342,6 +1654,10 @@ components:
         forms:
           type: array
           items: { $ref: "#/components/schemas/ProjectForm" }
+        tag_slugs:
+          type: array
+          items: { type: string }
+        is_featured: { type: boolean }
         maturity: { $ref: "#/components/schemas/Maturity" }
         maintenance_status: { $ref: "#/components/schemas/MaintenanceStatus" }
         development_method: { $ref: "#/components/schemas/DevelopmentMethod" }
@@ -1367,6 +1683,7 @@ components:
 
     TaxItem:
       type: object
+      required: [id, slug, name]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -1374,6 +1691,9 @@ components:
         kind: { type: string }
     AdminLicense:
       type: object
+      required:
+        [id, license_id, code, version, name, kind, seats, resale_allowed,
+         redistribution_allowed, terms_hash, summary_md, terms_md]
       properties:
         id: { type: string, format: uuid }
         license_id: { type: string, format: uuid }
@@ -1384,8 +1704,12 @@ components:
         seats: { type: integer, nullable: true }
         resale_allowed: { type: boolean }
         redistribution_allowed: { type: boolean }
+        terms_hash: { type: string }
+        summary_md: { type: string }
+        terms_md: { type: string }
     AdminMedia:
       type: object
+      required: [id, kind, purpose, storage_key, mime, bytes, width, height, caption, is_primary]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -1402,6 +1726,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ArtifactBrief"
         - type: object
+          required: [release_id, release_version, storage_key, storage_version_id]
           properties:
             release_id: { type: string, format: uuid }
             release_version: { type: string }
@@ -1409,6 +1734,9 @@ components:
             storage_version_id: { type: string, nullable: true }
     AdminOffer:
       type: object
+      required:
+        [id, code, delivery_type, access_policy, grant_scope, license_id,
+         license_name, external_url, is_active, prices, artifact_ids]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -1446,6 +1774,11 @@ components:
         install_md: { type: string }
     AdminRelease:
       type: object
+      required:
+        [id, version, build_number, channel, status, download_status, build_status,
+         runtime_status, toolchain, min_os_version, sealed, artifact_count,
+         bytes_total, notes_md, known_issues_md, install_md, tag_slugs,
+         released_at, artifacts]
       properties:
         id: { type: string, format: uuid }
         version: { type: string }
@@ -1484,6 +1817,7 @@ components:
         hint: { type: string }
     PublishCheckResult:
       type: object
+      required: [block_count, warn_count, violations, checked_at]
       properties:
         block_count: { type: integer }
         warn_count: { type: integer }

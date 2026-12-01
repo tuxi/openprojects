@@ -234,6 +234,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前管理端会话 */
+        get: operations["adminMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/projects": {
         parameters: {
             query?: never;
@@ -296,6 +313,40 @@ export interface paths {
         put?: never;
         /** @description 正式发布。服务端重跑全量校验，有 block 项则拒绝（无强制发布入口）。 */
         post: operations["adminPublishProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/projects/{id}/sales-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 设置销售状态（停售/恢复销售），不隐含下架或禁止下载 */
+        post: operations["adminSetSalesStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/projects/{id}/delist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 下架项目；已有权益仍可下载 */
+        post: operations["adminDelistProject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -386,6 +437,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/api/offers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 修改现有 Offer 的交付方式、获取条件、授权与上下架 */
+        patch: operations["adminUpdateOffer"];
         trace?: never;
     };
     "/admin/api/projects/{id}/block-downloads": {
@@ -490,6 +558,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/releases/{id}/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 追加作者声明记录（只增不改；平台验证不由后台写入） */
+        post: operations["adminAddVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/projects/{id}/media": {
         parameters: {
             query?: never;
@@ -499,6 +584,41 @@ export interface paths {
         };
         get: operations["adminListMedia"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/media/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除媒体记录 */
+        delete: operations["adminDeleteMedia"];
+        options?: never;
+        head?: never;
+        /** 修改媒体用途、图注、排序、主图标记 */
+        patch: operations["adminUpdateMedia"];
+        trace?: never;
+    };
+    "/admin/api/projects/{id}/media/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 按 id 顺序重排媒体 */
+        put: operations["adminReorderMedia"];
         post?: never;
         delete?: never;
         options?: never;
@@ -523,6 +643,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/artifacts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除未封存版本的产物（引用检查 + 对象版本清理 + 审计） */
+        delete: operations["adminDeleteArtifact"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/projects/{id}/preview": {
         parameters: {
             query?: never;
@@ -532,6 +669,40 @@ export interface paths {
         };
         /** 编辑器预览聚合数据（项目/版本/媒体/Offer） */
         get: operations["adminPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/projects/{id}/preview-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 生成 30 分钟草稿预览 token */
+        post: operations["adminCreatePreviewToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preview/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 用预览 token 读取草稿详情（只读） */
+        get: operations["getPreviewProject"];
         put?: never;
         post?: never;
         delete?: never;
@@ -606,6 +777,7 @@ export interface components {
                     code?: string;
                     message?: string;
                 }[];
+                violations?: components["schemas"]["Violation"][];
                 request_id?: string;
             };
             meta: components["schemas"]["Meta"];
@@ -632,53 +804,54 @@ export interface components {
         };
         Category: {
             /** Format: uuid */
-            id?: string;
-            slug?: string;
-            name?: string;
-            parent_id?: string | null;
+            id: string;
+            slug: string;
+            name: string;
+            parent_id: string | null;
             project_count?: number;
         };
         Tag: {
             /** Format: uuid */
-            id?: string;
-            slug?: string;
-            kind?: components["schemas"]["TagKind"];
-            name?: string;
+            id: string;
+            slug: string;
+            kind: components["schemas"]["TagKind"];
+            name: string;
         };
         ProjectSummary: {
             /** Format: uuid */
             id: string;
             slug: string;
             title: string;
-            tagline?: string;
-            cover_url?: string | null;
-            category?: components["schemas"]["Category"];
-            forms?: components["schemas"]["ProjectForm"][];
-            tags?: components["schemas"]["Tag"][];
-            maturity?: components["schemas"]["Maturity"];
+            tagline: string;
+            cover_url: string | null;
+            cover_purpose: string | null;
+            category: components["schemas"]["Category"] | null;
+            forms: components["schemas"]["ProjectForm"][];
+            tags: components["schemas"]["Tag"][];
+            maturity: components["schemas"]["Maturity"];
             maintenance_status: components["schemas"]["MaintenanceStatus"];
-            has_free_source?: boolean;
-            has_paid_source?: boolean;
-            has_demo?: boolean;
-            has_repo_link?: boolean;
-            latest_release?: components["schemas"]["ReleaseBrief"];
+            has_free_source: boolean;
+            has_paid_source: boolean;
+            has_demo: boolean;
+            has_repo_link: boolean;
+            latest_release: components["schemas"]["ReleaseBrief"] | null;
             /** Format: date-time */
-            published_at?: string;
+            published_at: string | null;
         };
         ProjectDetail: components["schemas"]["ProjectSummary"] & {
             description_md: string;
-            requirements_md?: string | null;
+            requirements_md: string | null;
             what_works_md: string;
-            not_implemented_md?: string | null;
+            not_implemented_md: string | null;
             known_issues_md: string;
-            completion_note_md?: string | null;
-            development_method?: components["schemas"]["DevelopmentMethod"];
-            source_origin?: components["schemas"]["SourceOrigin"];
-            source_origin_note?: string | null;
-            license_note?: string | null;
-            download_blocked?: boolean;
-            download_blocked_reason?: string | null;
-            media?: components["schemas"]["Media"][];
+            completion_note_md: string | null;
+            development_method: components["schemas"]["DevelopmentMethod"];
+            source_origin: components["schemas"]["SourceOrigin"];
+            source_origin_note: string | null;
+            license_note: string | null;
+            download_blocked: boolean;
+            download_blocked_reason: string | null;
+            media: components["schemas"]["Media"][];
             offers: components["schemas"]["Offer"][];
             releases: components["schemas"]["Release"][];
         };
@@ -688,12 +861,12 @@ export interface components {
             kind: components["schemas"]["MediaKind"];
             purpose: components["schemas"]["MediaPurpose"];
             url: string;
-            width?: number | null;
-            height?: number | null;
-            caption?: string | null;
+            width: number | null;
+            height: number | null;
+            caption: string | null;
             /** Format: uuid */
-            release_id?: string | null;
-            is_primary?: boolean;
+            release_id: string | null;
+            is_primary: boolean;
         };
         Offer: {
             /** Format: uuid */
@@ -702,17 +875,17 @@ export interface components {
             delivery_type: components["schemas"]["DeliveryType"];
             access_policy: components["schemas"]["AccessPolicy"];
             grant_scope: components["schemas"]["GrantScope"];
-            external_url?: string | null;
-            prices?: components["schemas"]["OfferPrice"][];
-            license?: components["schemas"]["LicenseVersion"] | null;
+            external_url: string | null;
+            prices: components["schemas"]["OfferPrice"][];
+            license: components["schemas"]["LicenseVersion"] | null;
             /** @description 交付清单条目数 */
-            artifact_count?: number;
+            artifact_count: number;
         };
         OfferPrice: {
             /** @example CNY */
-            currency?: string;
-            amount_minor?: number;
-            compare_at_minor?: number | null;
+            currency: string;
+            amount_minor: number;
+            compare_at_minor: number | null;
         };
         OfferPriceInput: {
             currency: string;
@@ -721,50 +894,50 @@ export interface components {
         };
         LicenseVersion: {
             /** Format: uuid */
-            id?: string;
-            code?: string;
-            version?: string;
-            name?: string;
-            seats?: number | null;
-            resale_allowed?: boolean;
-            redistribution_allowed?: boolean;
-            terms_hash?: string;
-            summary_md?: string;
+            id: string;
+            code: string;
+            version: string;
+            name: string;
+            seats: number | null;
+            resale_allowed: boolean;
+            redistribution_allowed: boolean;
+            terms_hash: string;
+            summary_md: string;
         };
         ReleaseBrief: {
             /** Format: uuid */
-            id?: string;
-            version?: string;
+            id: string;
+            version: string;
             /** Format: date-time */
-            released_at?: string | null;
+            released_at: string | null;
             /** @enum {string} */
-            display_level?: "L0" | "L1" | "L2" | "L3";
+            display_level: "L0" | "L1" | "L2" | "L3";
         };
         Release: components["schemas"]["ReleaseBrief"] & {
-            build_number?: string | null;
+            build_number: string | null;
             /** @enum {string} */
-            channel?: "stable" | "beta";
+            channel: "stable" | "beta";
             /** @enum {string} */
-            status?: "draft" | "published" | "unlisted";
+            status: "draft" | "published" | "unlisted";
             /** @enum {string} */
-            download_status?: "enabled" | "disabled";
-            build_status?: components["schemas"]["BuildStatus"];
-            runtime_status?: components["schemas"]["RuntimeStatus"];
-            toolchain?: {
+            download_status: "enabled" | "disabled";
+            build_status: components["schemas"]["BuildStatus"];
+            runtime_status: components["schemas"]["RuntimeStatus"];
+            toolchain: {
                 [key: string]: string;
             };
-            min_os_version?: string | null;
-            notes_md?: string;
-            known_issues_md?: string | null;
-            tags?: components["schemas"]["Tag"][];
-            artifacts?: components["schemas"]["ArtifactBrief"][];
-            verification?: components["schemas"]["VerificationView"];
+            min_os_version: string | null;
+            notes_md: string;
+            known_issues_md: string | null;
+            tags: components["schemas"]["Tag"][];
+            artifacts: components["schemas"]["ArtifactBrief"][];
+            verification: components["schemas"]["VerificationView"];
         };
         /** @description 三维度并列展示的数据，禁止压成一个字段 */
         VerificationView: {
             /** @enum {string} */
-            display_level?: "L0" | "L1" | "L2" | "L3";
-            latest_build?: {
+            display_level: "L0" | "L1" | "L2" | "L3";
+            latest_build: {
                 /** @enum {string} */
                 result?: "pass" | "fail" | "unknown" | "skipped";
                 /** Format: date-time */
@@ -773,36 +946,36 @@ export interface components {
                     [key: string]: string;
                 };
             } | null;
-            latest_run?: {
+            latest_run: {
                 /** @enum {string} */
                 result?: "pass" | "fail" | "unknown" | "skipped";
                 /** Format: date-time */
                 at?: string;
             } | null;
-            historical_build_pass_envs?: {
+            historical_build_pass_envs: {
                 [key: string]: string;
             }[];
             /** Format: date-time */
-            first_build_pass_at?: string | null;
+            first_build_pass_at: string | null;
             /** @description 超过 verification.stale_days，仅提示不清零 */
-            is_stale?: boolean;
+            is_stale: boolean;
         };
         ArtifactBrief: {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            kind?: "source" | "binary" | "resource" | "docs";
-            filename?: string;
-            bytes?: number;
-            sha256?: string;
+            kind: "source" | "binary" | "resource" | "docs";
+            filename: string;
+            bytes: number;
+            sha256: string;
         };
         Artifact: components["schemas"]["ArtifactBrief"] & {
             /** Format: uuid */
-            release_id?: string;
-            storage_key?: string;
-            storage_version_id?: string | null;
+            release_id: string;
+            storage_key: string;
+            storage_version_id: string | null;
             /** Format: date-time */
-            created_at?: string;
+            created_at: string;
         };
         Entitlement: {
             /** Format: uuid */
@@ -812,51 +985,61 @@ export interface components {
             /** Format: uuid */
             offer_id: string;
             /** Format: uuid */
-            release_id?: string | null;
+            release_id: string | null;
             scope: components["schemas"]["GrantScope"];
             /** @enum {string} */
             status: "active" | "expired" | "revoked";
             /** @enum {string} */
-            source?: "free" | "purchase" | "grant" | "import";
+            source: "free" | "purchase" | "grant" | "import";
             /** Format: date-time */
-            granted_at?: string;
+            granted_at: string;
             /** Format: date-time */
-            expires_at?: string | null;
-            license?: components["schemas"]["LicenseVersion"];
+            expires_at: string | null;
+            license: components["schemas"]["LicenseVersion"] | null;
             /** @description 快照内文件数 */
-            artifact_count?: number;
+            artifact_count: number;
         };
         LibraryItem: {
             entitlement: components["schemas"]["Entitlement"];
             project: components["schemas"]["ProjectSummary"];
             /** @enum {string} */
-            download_state?: "available" | "project_delisted" | "release_disabled" | "blocked";
-            artifacts?: components["schemas"]["ArtifactBrief"][];
+            download_state: "available" | "project_delisted" | "release_disabled" | "blocked";
+            artifacts: components["schemas"]["ArtifactBrief"][];
         };
         AdminProjectSummary: {
             /** Format: uuid */
-            id?: string;
-            slug?: string;
-            title?: string;
-            status?: components["schemas"]["ProjectStatus"];
-            sales_status?: components["schemas"]["SalesStatus"];
-            block_count?: number;
-            warn_count?: number;
+            id: string;
+            slug: string;
+            title: string;
+            status: components["schemas"]["ProjectStatus"];
+            sales_status: components["schemas"]["SalesStatus"];
+            block_count: number;
+            warn_count: number;
             /** Format: date-time */
-            updated_at?: string;
-        };
-        AdminProject: components["schemas"]["AdminProjectSummary"] & {
-            default_locale?: components["schemas"]["Locale"];
-            /** Format: uuid */
-            primary_category_id?: string | null;
+            updated_at: string;
             forms?: components["schemas"]["ProjectForm"][];
             maturity?: components["schemas"]["Maturity"];
             maintenance_status?: components["schemas"]["MaintenanceStatus"];
             development_method?: components["schemas"]["DevelopmentMethod"];
             source_origin?: components["schemas"]["SourceOrigin"];
-            source_origin_note?: string | null;
-            license_note?: string | null;
-            translations?: {
+        };
+        AdminProject: components["schemas"]["AdminProjectSummary"] & {
+            default_locale: components["schemas"]["Locale"];
+            /** Format: uuid */
+            primary_category_id: string | null;
+            forms: components["schemas"]["ProjectForm"][];
+            tag_slugs: string[];
+            is_featured: boolean;
+            has_draft: boolean;
+            /** Format: date-time */
+            draft_updated_at: string | null;
+            maturity: components["schemas"]["Maturity"];
+            maintenance_status: components["schemas"]["MaintenanceStatus"];
+            development_method: components["schemas"]["DevelopmentMethod"];
+            source_origin: components["schemas"]["SourceOrigin"];
+            source_origin_note: string | null;
+            license_note: string | null;
+            translations: {
                 locale?: components["schemas"]["Locale"];
                 title?: string;
                 tagline?: string | null;
@@ -868,14 +1051,16 @@ export interface components {
                 completion_note_md?: string | null;
                 is_machine_translated?: boolean;
             }[];
-            download_blocked?: boolean;
-            download_blocked_reason?: string | null;
+            download_blocked: boolean;
+            download_blocked_reason: string | null;
             last_check?: components["schemas"]["PublishCheckResult"];
         };
         AdminProjectPatch: {
             /** Format: uuid */
             primary_category_id?: string | null;
             forms?: components["schemas"]["ProjectForm"][];
+            tag_slugs?: string[];
+            is_featured?: boolean;
             maturity?: components["schemas"]["Maturity"];
             maintenance_status?: components["schemas"]["MaintenanceStatus"];
             development_method?: components["schemas"]["DevelopmentMethod"];
@@ -897,60 +1082,63 @@ export interface components {
         };
         TaxItem: {
             /** Format: uuid */
-            id?: string;
-            slug?: string;
-            name?: string;
+            id: string;
+            slug: string;
+            name: string;
             kind?: string;
         };
         AdminLicense: {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            license_id?: string;
-            code?: string;
-            version?: string;
-            name?: string;
-            kind?: string;
-            seats?: number | null;
-            resale_allowed?: boolean;
-            redistribution_allowed?: boolean;
+            license_id: string;
+            code: string;
+            version: string;
+            name: string;
+            kind: string;
+            seats: number | null;
+            resale_allowed: boolean;
+            redistribution_allowed: boolean;
+            terms_hash: string;
+            summary_md: string;
+            terms_md: string;
         };
         AdminMedia: {
             /** Format: uuid */
-            id?: string;
-            kind?: components["schemas"]["MediaKind"];
-            purpose?: components["schemas"]["MediaPurpose"];
-            storage_key?: string;
-            mime?: string;
-            bytes?: number;
-            width?: number | null;
-            height?: number | null;
-            caption?: string | null;
-            is_primary?: boolean;
+            id: string;
+            kind: components["schemas"]["MediaKind"];
+            purpose: components["schemas"]["MediaPurpose"];
+            storage_key: string;
+            mime: string;
+            bytes: number;
+            width: number | null;
+            height: number | null;
+            caption: string | null;
+            is_primary: boolean;
             /** @description 短时签名预览地址 */
             url?: string;
         };
         AdminArtifact: components["schemas"]["ArtifactBrief"] & {
             /** Format: uuid */
-            release_id?: string;
-            release_version?: string;
-            storage_key?: string;
-            storage_version_id?: string | null;
+            release_id: string;
+            release_version: string;
+            storage_key: string;
+            storage_version_id: string | null;
         };
         AdminOffer: {
             /** Format: uuid */
-            id?: string;
-            code?: string;
-            delivery_type?: components["schemas"]["DeliveryType"];
-            access_policy?: components["schemas"]["AccessPolicy"];
-            grant_scope?: components["schemas"]["GrantScope"];
+            id: string;
+            code: string;
+            delivery_type: components["schemas"]["DeliveryType"];
+            access_policy: components["schemas"]["AccessPolicy"];
+            grant_scope: components["schemas"]["GrantScope"];
             /** Format: uuid */
-            license_id?: string | null;
-            license_name?: string | null;
-            external_url?: string | null;
-            is_active?: boolean;
-            prices?: components["schemas"]["OfferPriceInput"][];
-            artifact_ids?: string[];
+            license_id: string | null;
+            license_name: string | null;
+            external_url: string | null;
+            is_active: boolean;
+            prices: components["schemas"]["OfferPriceInput"][];
+            artifact_ids: string[];
         };
         ReleaseInput: {
             version: string;
@@ -970,27 +1158,27 @@ export interface components {
         };
         AdminRelease: {
             /** Format: uuid */
-            id?: string;
-            version?: string;
-            build_number?: string | null;
-            channel?: string;
-            status?: string;
-            download_status?: string;
-            build_status?: components["schemas"]["BuildStatus"];
-            runtime_status?: components["schemas"]["RuntimeStatus"];
-            toolchain?: {
+            id: string;
+            version: string;
+            build_number: string | null;
+            channel: string;
+            status: string;
+            download_status: string;
+            build_status: components["schemas"]["BuildStatus"];
+            runtime_status: components["schemas"]["RuntimeStatus"];
+            toolchain: {
                 [key: string]: string;
             };
-            min_os_version?: string | null;
-            sealed?: boolean;
-            artifact_count?: number;
-            bytes_total?: number;
-            notes_md?: string;
-            known_issues_md?: string | null;
-            install_md?: string | null;
-            tag_slugs?: string[];
-            released_at?: string | null;
-            artifacts?: components["schemas"]["AdminArtifact"][];
+            min_os_version: string | null;
+            sealed: boolean;
+            artifact_count: number;
+            bytes_total: number;
+            notes_md: string;
+            known_issues_md: string | null;
+            install_md: string | null;
+            tag_slugs: string[];
+            released_at: string | null;
+            artifacts: components["schemas"]["AdminArtifact"][];
         };
         Violation: {
             /** @example PS-130 */
@@ -1003,11 +1191,11 @@ export interface components {
             hint?: string;
         };
         PublishCheckResult: {
-            block_count?: number;
-            warn_count?: number;
-            violations?: components["schemas"]["Violation"][];
+            block_count: number;
+            warn_count: number;
+            violations: components["schemas"]["Violation"][];
             /** Format: date-time */
-            checked_at?: string;
+            checked_at: string;
         };
     };
     responses: {
@@ -1506,6 +1694,29 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    adminMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前管理员 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: components["schemas"]["AdminUser"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     adminListProjects: {
         parameters: {
             query?: {
@@ -1561,7 +1772,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope"] & {
-                        data?: components["schemas"]["AdminProject"];
+                        data?: components["schemas"]["AdminProjectSummary"];
                     };
                 };
             };
@@ -1665,7 +1876,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope"] & {
-                        data?: components["schemas"]["AdminProject"];
+                        data?: components["schemas"]["AdminProjectSummary"];
                     };
                 };
             };
@@ -1678,6 +1889,65 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"] & {
                         error?: {
                             violations?: components["schemas"]["Violation"][];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    adminSetSalesStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sales_status: components["schemas"]["SalesStatus"];
+                };
+            };
+        };
+        responses: {
+            /** @description 已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            sales_status: components["schemas"]["SalesStatus"];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    adminDelistProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已下架 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            /** @enum {string} */
+                            status: "delisted";
                         };
                     };
                 };
@@ -1771,11 +2041,14 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** Format: uuid */
+                    project_id: string;
                     filename: string;
                     size: number;
                     sha256: string;
                     /** @enum {string} */
-                    purpose?: "artifact" | "media" | "evidence";
+                    purpose: "artifact" | "media";
+                    content_type?: string;
                 };
             };
         };
@@ -1939,6 +2212,39 @@ export interface operations {
             };
         };
     };
+    adminUpdateOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    delivery_type?: components["schemas"]["DeliveryType"];
+                    access_policy?: components["schemas"]["AccessPolicy"];
+                    grant_scope?: components["schemas"]["GrantScope"];
+                    /** Format: uuid */
+                    license_id?: string | null;
+                    external_url?: string | null;
+                    is_active?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     adminBlockDownloads: {
         parameters: {
             query?: never;
@@ -2088,6 +2394,53 @@ export interface operations {
             };
         };
     };
+    adminAddVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    kind: components["schemas"]["VerificationKind"];
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown" | "skipped";
+                    environment?: {
+                        [key: string]: unknown;
+                    };
+                    evidence?: {
+                        [key: string]: unknown;
+                    };
+                    scope?: {
+                        [key: string]: unknown;
+                    };
+                    /** Format: uuid */
+                    artifact_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 已追加 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
     adminListMedia: {
         parameters: {
             query?: never;
@@ -2110,6 +2463,84 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    adminDeleteMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminUpdateMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    purpose?: components["schemas"]["MediaPurpose"];
+                    caption?: string | null;
+                    sort?: number;
+                    is_primary?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminReorderMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 已重排 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
         };
     };
     adminListArtifacts: {
@@ -2136,6 +2567,28 @@ export interface operations {
             };
         };
     };
+    adminDeleteArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     adminPreview: {
         parameters: {
             query?: never;
@@ -2154,6 +2607,62 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    adminCreatePreviewToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 预览 token 与 Web 路径 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            token: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                            path: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getPreviewProject: {
+        parameters: {
+            query?: {
+                locale?: components["schemas"]["Locale"];
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 草稿详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: components["schemas"]["ProjectDetail"];
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
 }
