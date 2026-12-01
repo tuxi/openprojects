@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-objc}
       POSTGRES_DB: ${POSTGRES_DB:-objc}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,6 +20,8 @@ services:
   minio:
     # 某些网络环境下 minio/minio 无法直接拉取，可覆盖为 bitnamilegacy/minio:latest
     image: ${MINIO_IMAGE:-minio/minio:latest}
+    # 本地 bind/volume 常由 root 创建；让容器以 root 写入数据卷。
+    user: "0:0"
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}

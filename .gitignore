@@ -23,3 +23,8 @@ objc-server/server
 
 # TS build info
 *.tsbuildinfo
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/

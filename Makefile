@@ -1,28 +1,49 @@
 SHELL := /bin/bash
 
-.PHONY: help db-up db-down up down dev-server dev-web dev-admin build test api-types psql fmt lint
+# 测试库必须独立于开发库；默认值只指向本地 test compose。
+TEST_DATABASE_URL ?= postgres://objc:objc@127.0.0.1:55432/objc_test?sslmode=disable
+TEST_S3_ENDPOINT ?= 127.0.0.1:59000
+TEST_S3_KEY ?= minioadmin
+TEST_S3_SECRET ?= minioadmin
+TEST_S3_BUCKET ?= objc-test
+
+.PHONY: help db-up db-down test-infra-up test-infra-down up down dev-server dev-web dev-admin build test test-unit test-e2e browser-e2e api-types api-check psql fmt lint lint-web lint-admin typecheck-web typecheck-admin check
 
 help:
 	@echo "openprojects / objc.com — P0"
 	@echo ""
-	@echo "  make db-up       启动本地 PostgreSQL + MinIO（docker compose）"
-	@echo "  make db-down     停止并删除容器（保留卷）"
-	@echo "  make dev-server  启动 Go 服务（:8080，自动迁移）"
-	@echo "  make dev-web     启动 Web（:3000）"
-	@echo "  make dev-admin   启动 Admin（:5173）"
-	@echo "  make up          整套 docker compose 起（含三端构建）"
-	@echo "  make build       编译三端"
-	@echo "  make test        go test ./..."
-	@echo "  make api-types   从 contracts/openapi.yaml 重新生成 TS 类型"
-	@echo "  make psql        进入数据库"
+	@echo "  make db-up           启动本地 PostgreSQL + MinIO（docker compose）"
+	@echo "  make db-down         停止并删除容器（保留卷）"
+	@echo "  make test-infra-up   启动独立测试 PostgreSQL + MinIO（objc_test）"
+	@echo "  make test-infra-down 停止并删除测试基础设施与数据"
+	@echo "  make dev-server      启动 Go 服务（:8080，自动迁移）"
+	@echo "  make dev-web         启动 Web（:3000）"
+	@echo "  make dev-admin       启动 Admin（:5173）"
+	@echo "  make up              整套 docker compose 起（含三端构建）"
+	@echo "  make build           编译三端"
+	@echo "  make test            单元测试 + 真实 PostgreSQL/MinIO 集成测试"
+	@echo "  make test-unit       只跑单元测试（不触碰数据库）"
+	@echo "  make test-e2e        只跑集成测试（要求 test-infra-up）"
+	@echo "  make browser-e2e     Playwright 跨端核心链路（真实浏览器）"
+	@echo "  make api-types       从 contracts/openapi.yaml 重新生成 TS 类型"
+	@echo "  make api-check       校验生成物与 OpenAPI 契约一致"
+	@echo "  make check           lint + 契约检查 + 全部测试"
+	@echo "  make psql            进入开发数据库"
 	@echo ""
 	@echo "首次运行顺序：cp .env.example .env && make db-up && make dev-server"
+	@echo "集成测试顺序：make test-infra-up && make test"
 
 db-up:
-	docker compose -f deploy/docker-compose.yml up -d postgres minio minio-init
+	docker compose -f deploy/docker-compose.yml up -d postgres minio
 
 db-down:
 	docker compose -f deploy/docker-compose.yml down
+
+test-infra-up:
+	docker compose -f deploy/docker-compose.test.yml up -d --wait
+
+test-infra-down:
+	docker compose -f deploy/docker-compose.test.yml down -v --remove-orphans
 
 up:
 	docker compose -f deploy/docker-compose.yml up -d --build
@@ -44,11 +65,30 @@ build:
 	cd objc-web && npm run build
 	cd objc-admin && npm run build
 
-test:
-	cd objc-server && go test ./...
+# 默认跑全部：任何一项失败都会让 make 以非 0 退出。
+test: test-unit test-e2e
+
+test-unit:
+	cd objc-server && go test -count=1 $$(go list ./... | grep -v '/internal/e2e')
+
+# 集成测试要求真实 PostgreSQL 与 MinIO；缺环境变量时 TestMain 直接失败，不静默 skip。
+test-e2e:
+	cd objc-server && \
+	  TEST_DATABASE_URL='$(TEST_DATABASE_URL)' \
+	  TEST_S3_ENDPOINT='$(TEST_S3_ENDPOINT)' \
+	  TEST_S3_KEY='$(TEST_S3_KEY)' \
+	  TEST_S3_SECRET='$(TEST_S3_SECRET)' \
+	  TEST_S3_BUCKET='$(TEST_S3_BUCKET)' \
+	  go test -count=1 ./internal/e2e/ -v
+
+browser-e2e:
+	./scripts/browser-e2e.sh
 
 api-types:
-	cd packages/api-client && npx --yes openapi-typescript ../../contracts/openapi.yaml -o src/schema.d.ts
+	cd packages/api-client && npx --yes openapi-typescript@7.13.0 ../../contracts/openapi.yaml -o src/schema.d.ts
+
+api-check:
+	./scripts/check-api.sh
 
 psql:
 	docker exec -it objc-pg-test psql -U objc -d objc || \
@@ -59,3 +99,17 @@ fmt:
 
 lint:
 	cd objc-server && go vet ./...
+
+lint-web:
+	cd objc-web && npm run lint
+
+lint-admin:
+	cd objc-admin && npm run lint
+
+typecheck-web:
+	cd objc-web && npm run typecheck
+
+typecheck-admin:
+	cd objc-admin && npm run typecheck
+
+check: lint lint-web lint-admin typecheck-web typecheck-admin api-check test
