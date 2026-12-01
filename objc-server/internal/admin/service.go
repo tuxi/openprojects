@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tuxi/openprojects/objc-server/internal/draft"
 	"github.com/tuxi/openprojects/objc-server/internal/platform/db"
 	"github.com/tuxi/openprojects/objc-server/internal/publishcheck"
 )
@@ -148,17 +149,12 @@ func Get(ctx context.Context, pool *pgxpool.Pool, projectID string) (*Project, e
 	return &p, rows.Err()
 }
 
-// Publish 先跑校验再发布；无强制发布入口（PS-701）。
+// Publish 在事务内应用待发布草稿、跑校验、更新公开内容；失败整体回滚。
+// 没有草稿时就是普通首次发布。无强制发布入口（PS-701）。
 func Publish(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, requestID string) (*Project, publishcheck.Result, error) {
-	check, err := publishcheck.Check(ctx, pool, projectID)
-	if err != nil {
-		return nil, check, err
-	}
-	if check.Blocked() {
-		return nil, check, ErrBlocked
-	}
-
-	err = db.WithTx(ctx, pool, func(tx pgx.Tx) error {
+	var check publishcheck.Result
+	var appliedDraft bool
+	err := db.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		var status string
 		if err := tx.QueryRow(ctx, `SELECT status FROM projects WHERE id = $1 FOR UPDATE`, projectID).Scan(&status); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -166,8 +162,33 @@ func Publish(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, reques
 			}
 			return err
 		}
-		if status == "published" {
+		if status == "archived" {
 			return ErrState
+		}
+		if status == "published" {
+			var hasDraft bool
+			if err := tx.QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM project_drafts WHERE project_id=$1)`, projectID).Scan(&hasDraft); err != nil {
+				return err
+			}
+			if !hasDraft {
+				return ErrState
+			}
+		}
+
+		var err error
+		appliedDraft, err = draft.Apply(ctx, tx, projectID)
+		if err != nil {
+			return err
+		}
+
+		// 校验必须在应用草稿之后、同一事务内：阻断时回滚，公开内容与草稿都保持原状。
+		check, err = publishcheck.CheckTx(ctx, tx, projectID)
+		if err != nil {
+			return err
+		}
+		if check.Blocked() {
+			return ErrBlocked
 		}
 
 		// 主推版本 = 最新已发布版本
@@ -196,7 +217,7 @@ func Publish(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, reques
 		}
 
 		return writeAudit(ctx, tx, adminID, "project.publish", "project", projectID, nil,
-			map[string]any{"primary_release_id": primary}, requestID)
+			map[string]any{"primary_release_id": primary, "applied_draft": appliedDraft}, requestID)
 	})
 	if err != nil {
 		return nil, check, err

@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tuxi/openprojects/objc-server/internal/draft"
 )
 
 var ErrNotFound = errors.New("project not found")
@@ -32,6 +34,12 @@ type ReleaseBrief struct {
 	Version      string     `json:"version"`
 	ReleasedAt   *time.Time `json:"released_at"`
 	DisplayLevel string     `json:"display_level"`
+}
+
+// Querier 让详情读取可以跑在连接池或预览事务中。
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 type ProjectSummary struct {
@@ -328,7 +336,7 @@ func List(ctx context.Context, pool *pgxpool.Pool, f Filters) ([]ProjectSummary,
 }
 
 // Get 读取详情。allowDraft 仅供 Admin 预览使用：草稿也算可见，但必须由调用方先验过 token。
-func Get(ctx context.Context, pool *pgxpool.Pool, slug, locale string, allowDraft bool) (*ProjectDetail, error) {
+func Get(ctx context.Context, pool Querier, slug, locale string, allowDraft bool) (*ProjectDetail, error) {
 	var d ProjectDetail
 	var catID, catSlug, catName *string
 	var relID, relVersion, level string
@@ -427,21 +435,31 @@ func Get(ctx context.Context, pool *pgxpool.Pool, slug, locale string, allowDraf
 	return &d, nil
 }
 
-// PreviewByID 供 Admin 预览：先按 id 取 slug，再走同一套详情查询，保证预览与线上渲染同源。
+// PreviewByID 供 Admin 预览：在只读事务里把草稿应用到公开表，再用线上同一套详情查询，
+// 最后回滚事务。这样预览能看到待发布修改，但不会污染公开内容。
 func PreviewByID(ctx context.Context, pool *pgxpool.Pool, projectID, locale string) (*ProjectDetail, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := draft.Apply(ctx, tx, projectID); err != nil {
+		return nil, err
+	}
 	var slug string
-	if err := pool.QueryRow(ctx,
+	if err := tx.QueryRow(ctx,
 		`SELECT slug FROM projects WHERE id = $1 AND deleted_at IS NULL`, projectID).Scan(&slug); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	return Get(ctx, pool, slug, locale, true)
+	return Get(ctx, tx, slug, locale, true)
 }
 
 // loadTags 详情页用；顺序固定为 平台 → 语言 → 框架 → 环境 → 其他。
-func loadTags(ctx context.Context, pool *pgxpool.Pool, projectID, locale string) ([]Tag, error) {
+func loadTags(ctx context.Context, pool Querier, projectID, locale string) ([]Tag, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT t.id, t.slug, t.kind, COALESCE(tt.name, td.name, t.slug)
 		FROM project_tags pt
@@ -523,7 +541,7 @@ func fillListExtras(ctx context.Context, pool *pgxpool.Pool, items []ProjectSumm
 	return tagRows.Err()
 }
 
-func fillForms(ctx context.Context, pool *pgxpool.Pool, projectID string, dst *[]string) error {
+func fillForms(ctx context.Context, pool Querier, projectID string, dst *[]string) error {
 	rows, err := pool.Query(ctx, `SELECT form FROM project_forms WHERE project_id = $1 ORDER BY form`, projectID)
 	if err != nil {
 		return err
@@ -539,7 +557,7 @@ func fillForms(ctx context.Context, pool *pgxpool.Pool, projectID string, dst *[
 	return rows.Err()
 }
 
-func loadMedia(ctx context.Context, pool *pgxpool.Pool, projectID, locale string) ([]Media, error) {
+func loadMedia(ctx context.Context, pool Querier, projectID, locale string) ([]Media, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT m.id, m.kind, m.purpose, m.storage_key, m.width, m.height,
 		       mc.caption, m.release_id::text, m.is_primary
@@ -566,7 +584,7 @@ func loadMedia(ctx context.Context, pool *pgxpool.Pool, projectID, locale string
 	return out, rows.Err()
 }
 
-func loadOffers(ctx context.Context, pool *pgxpool.Pool, projectID, locale string) ([]Offer, error) {
+func loadOffers(ctx context.Context, pool Querier, projectID, locale string) ([]Offer, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT o.id, o.code, o.delivery_type, o.access_policy, o.grant_scope, o.external_url,
 		       lv.id::text, l.code, lv.version, COALESCE(lvt.name, ''),
@@ -603,9 +621,17 @@ func loadOffers(ctx context.Context, pool *pgxpool.Pool, projectID, locale strin
 			}
 		}
 		o.Prices = []OfferPrice{}
+		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 先关闭主结果集再查价格：同一事务内不能并发查询（pgx: conn busy）。
+	rows.Close()
+	for i := range out {
 		priceRows, err := pool.Query(ctx, `
 			SELECT currency, amount_minor, compare_at_minor FROM offer_prices
-			WHERE offer_id = $1 AND is_active ORDER BY currency`, o.ID)
+			WHERE offer_id = $1 AND is_active ORDER BY currency`, out[i].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -615,15 +641,14 @@ func loadOffers(ctx context.Context, pool *pgxpool.Pool, projectID, locale strin
 				priceRows.Close()
 				return nil, err
 			}
-			o.Prices = append(o.Prices, p)
+			out[i].Prices = append(out[i].Prices, p)
 		}
 		priceRows.Close()
-		out = append(out, o)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-func loadReleases(ctx context.Context, pool *pgxpool.Pool, projectID, locale string) ([]Release, error) {
+func loadReleases(ctx context.Context, pool Querier, projectID, locale string) ([]Release, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT r.id, r.version, r.build_number, r.channel, r.status, r.download_status,
 		       r.build_status, r.runtime_status, r.toolchain, r.min_os_version,
@@ -671,7 +696,7 @@ func loadReleases(ctx context.Context, pool *pgxpool.Pool, projectID, locale str
 	return out, nil
 }
 
-func loadReleaseDetail(ctx context.Context, pool *pgxpool.Pool, r *Release, locale string) error {
+func loadReleaseDetail(ctx context.Context, pool Querier, r *Release, locale string) error {
 	tagRows, err := pool.Query(ctx, `
 		SELECT t.id, t.slug, t.kind, COALESCE(tt.name, td.name, t.slug)
 		FROM release_tags rt

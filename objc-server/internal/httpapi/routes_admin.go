@@ -300,6 +300,41 @@ func (rt *Router) adminCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	httpx.Created(w, r, v)
 }
 
+func (rt *Router) adminSetSalesStatus(w http.ResponseWriter, r *http.Request) {
+	a, ok := rt.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		SalesStatus string `json:"sales_status"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "BAD_BODY", "请求格式错误")
+		return
+	}
+	if err := admin.SetSalesStatus(r.Context(), rt.Pool, a.ID, r.PathValue("id"), httpx.RequestID(r), in.SalesStatus); err != nil {
+		if errors.Is(err, admin.ErrInvalidInput) {
+			httpx.Fail(w, r, http.StatusUnprocessableEntity, "INVALID_SALES_STATUS", "销售状态非法")
+			return
+		}
+		rt.failAdmin(w, r, err)
+		return
+	}
+	httpx.OK(w, r, map[string]any{"sales_status": in.SalesStatus})
+}
+
+func (rt *Router) adminDelist(w http.ResponseWriter, r *http.Request) {
+	a, ok := rt.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if err := admin.Delist(r.Context(), rt.Pool, a.ID, r.PathValue("id"), httpx.RequestID(r)); err != nil {
+		rt.failAdmin(w, r, err)
+		return
+	}
+	httpx.OK(w, r, map[string]any{"status": "delisted"})
+}
+
 func (rt *Router) adminBlockDownloads(w http.ResponseWriter, r *http.Request) {
 	a, ok := rt.requireAdmin(w, r)
 	if !ok {
@@ -455,6 +490,31 @@ func (rt *Router) publicPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.Write(w, r, http.StatusOK, d, func(m *httpx.Meta) { m.IsFallback = d.IsFallback })
+}
+
+func (rt *Router) adminDeleteArtifact(w http.ResponseWriter, r *http.Request) {
+	a, ok := rt.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if rt.Store == nil {
+		httpx.Fail(w, r, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "对象存储未配置")
+		return
+	}
+	err := admin.DeleteArtifact(r.Context(), rt.Pool, rt.Store, a.ID, r.PathValue("id"), httpx.RequestID(r))
+	switch {
+	case err == nil:
+		httpx.OK(w, r, map[string]any{"ok": true})
+	case errors.Is(err, admin.ErrNotFound):
+		httpx.Fail(w, r, http.StatusNotFound, "ARTIFACT_NOT_FOUND", "产物不存在")
+	case errors.Is(err, admin.ErrState):
+		httpx.Fail(w, r, http.StatusConflict, "RELEASE_SEALED", "已封存版本不可删除产物")
+	case errors.Is(err, admin.ErrArtifactInUse):
+		httpx.Fail(w, r, http.StatusConflict, "ARTIFACT_IN_USE", "产物已被权益、下载记录或验证引用，不能删除")
+	default:
+		rt.Log.Error("delete artifact", "err", err)
+		httpx.Fail(w, r, http.StatusInternalServerError, "INTERNAL", "删除失败")
+	}
 }
 
 func (rt *Router) adminUpdateMedia(w http.ResponseWriter, r *http.Request) {

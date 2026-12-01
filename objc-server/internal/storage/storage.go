@@ -78,6 +78,15 @@ func (c *Client) Delete(ctx context.Context, key string) error {
 	return c.mc.RemoveObject(ctx, c.bucket, key, minio.RemoveObjectOptions{})
 }
 
+// DeleteVersion 只删除指定对象版本；版本化桶里 RemoveObject 默认只删最新版本，
+// 产物清理必须精确到 versionId，避免误删同 key 的其他历史版本。
+func (c *Client) DeleteVersion(ctx context.Context, key, versionID string) error {
+	if versionID == "" {
+		return fmt.Errorf("missing version id")
+	}
+	return c.mc.RemoveObject(ctx, c.bucket, key, minio.RemoveObjectOptions{VersionID: versionID})
+}
+
 // PresignMedia 用于后台/前台内联展示图片，不带 attachment 头。
 func (c *Client) PresignMedia(ctx context.Context, key, mime string, ttl time.Duration) (string, error) {
 	params := url.Values{}

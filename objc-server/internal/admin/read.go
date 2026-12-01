@@ -25,9 +25,12 @@ type ProjectDetail struct {
 	LicenseNote       *string           `json:"license_note"`
 	DownloadBlocked   bool              `json:"download_blocked"`
 	BlockedReason     *string           `json:"download_blocked_reason"`
+	IsFeatured        bool              `json:"is_featured"`
 	Forms             []string          `json:"forms"`
 	Tags              []string          `json:"tag_slugs"`
 	Translations      []TranslationView `json:"translations"`
+	HasDraft          bool              `json:"has_draft"`
+	DraftUpdatedAt    *time.Time        `json:"draft_updated_at"`
 	UpdatedAt         time.Time         `json:"updated_at"`
 }
 
@@ -49,11 +52,13 @@ func Detail(ctx context.Context, pool *pgxpool.Pool, projectID string) (*Project
 	err := pool.QueryRow(ctx, `
 		SELECT id, slug, status, sales_status, default_locale, primary_category_id::text,
 		       maturity, maintenance_status, development_method, source_origin,
-		       source_origin_note, license_note, download_blocked, download_blocked_reason, updated_at
+		       source_origin_note, license_note, download_blocked, download_blocked_reason,
+		       is_featured, updated_at
 		FROM projects WHERE id=$1 AND deleted_at IS NULL`, projectID,
 	).Scan(&d.ID, &d.Slug, &d.Status, &d.SalesStatus, &d.DefaultLocale, &d.PrimaryCategoryID,
 		&d.Maturity, &d.MaintenanceStatus, &d.DevelopmentMethod, &d.SourceOrigin,
-		&d.SourceOriginNote, &d.LicenseNote, &d.DownloadBlocked, &d.BlockedReason, &d.UpdatedAt)
+		&d.SourceOriginNote, &d.LicenseNote, &d.DownloadBlocked, &d.BlockedReason,
+		&d.IsFeatured, &d.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -95,7 +100,13 @@ func Detail(ctx context.Context, pool *pgxpool.Pool, projectID string) (*Project
 			d.Title = t.Title
 		}
 	}
-	return &d, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := overlayDraft(ctx, pool, &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 type ArtifactView struct {
@@ -330,12 +341,16 @@ type LicenseView struct {
 	Seats                 *int   `json:"seats"`
 	ResaleAllowed         bool   `json:"resale_allowed"`
 	RedistributionAllowed bool   `json:"redistribution_allowed"`
+	TermsHash             string `json:"terms_hash"`
+	SummaryMD             string `json:"summary_md"`
+	TermsMD               string `json:"terms_md"`
 }
 
 func Licenses(ctx context.Context, pool *pgxpool.Pool, locale string) ([]LicenseView, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT lv.id, l.id, l.code, lv.version, COALESCE(lvt.name, l.code), l.kind,
-		       lv.seats, lv.resale_allowed, lv.redistribution_allowed
+		       lv.seats, lv.resale_allowed, lv.redistribution_allowed,
+		       lv.terms_hash, COALESCE(lvt.summary_md, ''), COALESCE(lvt.terms_md, '')
 		FROM license_versions lv
 		JOIN licenses l ON l.id=lv.license_id
 		LEFT JOIN license_version_translations lvt ON lvt.license_version_id=lv.id AND lvt.locale=$1
@@ -348,7 +363,8 @@ func Licenses(ctx context.Context, pool *pgxpool.Pool, locale string) ([]License
 	for rows.Next() {
 		var v LicenseView
 		if err := rows.Scan(&v.ID, &v.LicenseID, &v.Code, &v.Version, &v.Name, &v.Kind,
-			&v.Seats, &v.ResaleAllowed, &v.RedistributionAllowed); err != nil {
+			&v.Seats, &v.ResaleAllowed, &v.RedistributionAllowed,
+			&v.TermsHash, &v.SummaryMD, &v.TermsMD); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

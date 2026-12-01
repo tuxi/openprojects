@@ -27,9 +27,15 @@ type Result struct {
 
 func (r Result) Blocked() bool { return r.BlockCount > 0 }
 
+// Querier 让校验器既能跑在连接池上，也能跑在发布事务里。
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 type checker struct {
 	ctx       context.Context
-	pool      *pgxpool.Pool
+	q         Querier
 	projectID string
 	out       []Violation
 }
@@ -40,7 +46,12 @@ func (c *checker) add(code, severity, field, message, hint string) {
 
 // Check 只读取数据，不写库、不改状态。
 func Check(ctx context.Context, pool *pgxpool.Pool, projectID string) (Result, error) {
-	c := &checker{ctx: ctx, pool: pool, projectID: projectID}
+	return CheckTx(ctx, pool, projectID)
+}
+
+// CheckTx 在调用方事务内校验，用于「先应用草稿、再校验，失败回滚」的发布流程。
+func CheckTx(ctx context.Context, q Querier, projectID string) (Result, error) {
+	c := &checker{ctx: ctx, q: q, projectID: projectID}
 
 	var (
 		defaultLocale  string
@@ -53,7 +64,7 @@ func Check(ctx context.Context, pool *pgxpool.Pool, projectID string) (Result, e
 		knownIssues    *string
 		completionNote *string
 	)
-	err := pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT p.default_locale, p.maturity, p.source_origin, p.source_origin_note,
 		       t.title, t.description_md, t.what_works_md, t.known_issues_md, t.completion_note_md
 		FROM projects p
@@ -173,7 +184,7 @@ func Check(ctx context.Context, pool *pgxpool.Pool, projectID string) (Result, e
 }
 
 func (c *checker) forms() ([]string, error) {
-	rows, err := c.pool.Query(c.ctx, `SELECT form FROM project_forms WHERE project_id = $1`, c.projectID)
+	rows, err := c.q.Query(c.ctx, `SELECT form FROM project_forms WHERE project_id = $1`, c.projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +201,7 @@ func (c *checker) forms() ([]string, error) {
 }
 
 func (c *checker) mediaCounts() (map[string]int, error) {
-	rows, err := c.pool.Query(c.ctx, `
+	rows, err := c.q.Query(c.ctx, `
 		SELECT purpose, count(*) FROM media WHERE project_id = $1 GROUP BY purpose`, c.projectID)
 	if err != nil {
 		return nil, err
@@ -249,7 +260,7 @@ func (c *checker) checkMedia(forms []string, counts map[string]int, maturity str
 
 func (c *checker) releaseCount() (int, error) {
 	var n int
-	err := c.pool.QueryRow(c.ctx,
+	err := c.q.QueryRow(c.ctx,
 		`SELECT count(*) FROM releases WHERE project_id = $1 AND status = 'published'`, c.projectID).Scan(&n)
 	return n, err
 }
@@ -263,7 +274,7 @@ type offerRow struct {
 }
 
 func (c *checker) deliverableOffers() ([]offerRow, error) {
-	rows, err := c.pool.Query(c.ctx, `
+	rows, err := c.q.Query(c.ctx, `
 		SELECT o.code, o.delivery_type, o.access_policy, o.license_id::text,
 		       (SELECT count(*) FROM offer_artifacts oa WHERE oa.offer_id = o.id)
 		FROM offers o
@@ -284,7 +295,7 @@ func (c *checker) deliverableOffers() ([]offerRow, error) {
 }
 
 func (c *checker) releaseTagIssues() ([]Violation, error) {
-	rows, err := c.pool.Query(c.ctx, `
+	rows, err := c.q.Query(c.ctx, `
 		SELECT r.id::text, r.version,
 		       count(*) FILTER (WHERE t.kind = 'platform'),
 		       count(*) FILTER (WHERE t.kind = 'language')
@@ -318,7 +329,7 @@ func (c *checker) releaseTagIssues() ([]Violation, error) {
 
 func (c *checker) unmappedArtifacts() (int, error) {
 	var n int
-	err := c.pool.QueryRow(c.ctx, `
+	err := c.q.QueryRow(c.ctx, `
 		SELECT count(*)
 		FROM artifacts a
 		JOIN releases r ON r.id = a.release_id

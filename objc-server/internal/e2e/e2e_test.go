@@ -49,9 +49,21 @@ var (
 func TestMain(m *testing.M) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		fmt.Println("skip: TEST_DATABASE_URL not set")
-		os.Exit(0)
+		fmt.Println("FAIL: TEST_DATABASE_URL is required; run `make test-e2e`")
+		os.Exit(1)
 	}
+	ep := os.Getenv("TEST_S3_ENDPOINT")
+	if ep == "" {
+		fmt.Println("FAIL: TEST_S3_ENDPOINT is required; e2e must run against real MinIO")
+		os.Exit(1)
+	}
+	accessKey := os.Getenv("TEST_S3_KEY")
+	secretKey := os.Getenv("TEST_S3_SECRET")
+	if accessKey == "" || secretKey == "" {
+		fmt.Println("FAIL: TEST_S3_KEY / TEST_S3_SECRET are required")
+		os.Exit(1)
+	}
+
 	ctx := context.Background()
 	p, err := db.Connect(ctx, dsn)
 	if err != nil {
@@ -59,23 +71,39 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	pool = p
-	if err := migration.Run(ctx, pool, migrations.Files); err != nil {
-		fmt.Println("migrate:", err)
+
+	// 安全闸门必须早于迁移与任何测试：连接到开发库/生产库时直接拒绝。
+	if err := verifyTestDatabase(ctx, pool); err != nil {
+		fmt.Println("FAIL:", err)
+		pool.Close()
 		os.Exit(1)
 	}
-	if ep := os.Getenv("TEST_S3_ENDPOINT"); ep != "" {
-		c, err := storage.New(ctx, config.Storage{
-			Endpoint:  ep,
-			AccessKey: os.Getenv("TEST_S3_KEY"),
-			SecretKey: os.Getenv("TEST_S3_SECRET"),
-			Bucket:    envOr("TEST_S3_BUCKET", "objc"),
-			Region:    "us-east-1",
-		})
-		if err == nil {
-			_ = c.EnableVersioning(ctx)
-			store = c
-		}
+
+	if err := migration.Run(ctx, pool, migrations.Files); err != nil {
+		fmt.Println("migrate:", err)
+		pool.Close()
+		os.Exit(1)
 	}
+
+	c, err := storage.New(ctx, config.Storage{
+		Endpoint:  ep,
+		AccessKey: accessKey,
+		SecretKey: secretKey,
+		Bucket:    envOr("TEST_S3_BUCKET", "objc-test"),
+		Region:    "us-east-1",
+	})
+	if err != nil {
+		fmt.Println("storage:", err)
+		pool.Close()
+		os.Exit(1)
+	}
+	if err := c.EnableVersioning(ctx); err != nil {
+		fmt.Println("enable versioning:", err)
+		pool.Close()
+		os.Exit(1)
+	}
+	store = c
+
 	code := m.Run()
 	pool.Close()
 	os.Exit(code)
@@ -88,11 +116,32 @@ func envOr(k, def string) string {
 	return def
 }
 
+// verifyTestDatabase 是破坏性测试的最后一道闸门：
+// 数据库名必须以 _test 结尾，且不能是 postgres/template*。
+func verifyTestDatabase(ctx context.Context, p *pgxpool.Pool) error {
+	var name string
+	if err := p.QueryRow(ctx, `SELECT current_database()`).Scan(&name); err != nil {
+		return fmt.Errorf("read current_database: %w", err)
+	}
+	switch name {
+	case "postgres", "template0", "template1":
+		return fmt.Errorf("refusing destructive e2e on system database %q", name)
+	}
+	if !strings.HasSuffix(name, "_test") {
+		return fmt.Errorf("refusing destructive e2e on database %q: name must end with _test", name)
+	}
+	return nil
+}
+
 // ---------- fixtures ----------
 
 func reset(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
+	// TestMain 已检查一次；TRUNCATE 前再检查，防止连接被替换或复用错误 DSN。
+	if err := verifyTestDatabase(ctx, pool); err != nil {
+		t.Fatalf("unsafe test database: %v", err)
+	}
 	_, err := pool.Exec(ctx, `
 		TRUNCATE upload_sessions, download_requests, entitlement_artifacts, entitlements,
 		         offer_artifacts, offer_prices, offers, verifications, release_tags,
@@ -470,7 +519,7 @@ func TestSealedArtifactImmutable(t *testing.T) {
 
 func TestStagingTamperedFailsUpload(t *testing.T) {
 	if store == nil {
-		t.Skip("MinIO not configured")
+		t.Fatal("MinIO not configured: e2e must not silently skip storage coverage")
 	}
 	reset(t)
 	adminID := seedAdmin(t)
@@ -632,6 +681,112 @@ func TestPublishBlockedThenSucceeds(t *testing.T) {
 	}
 }
 
+// ---------- 11b. 已发布项目编辑走草稿：公开内容不变，发布后原子更新 ----------
+
+func TestPublishedEditIsDraftUntilPublish(t *testing.T) {
+	reset(t)
+	adminID := seedAdmin(t)
+	ctx := context.Background()
+	p := seedDraftProject(t, "draft-overlay", "cli")
+	mustExec(t, `UPDATE projects SET maturity='usable', maintenance_status='active',
+	             development_method='handwritten', source_origin='self_authored' WHERE id=$1`, p)
+	mustExec(t, `UPDATE project_translations SET
+	             description_md='a cli tool', what_works_md='works', known_issues_md='none'
+	             WHERE project_id=$1`, p)
+	mustExec(t, `INSERT INTO media (project_id,kind,purpose,storage_key,mime,bytes,sha256)
+	             VALUES ($1,'image','technical','media/x','image/png',10,repeat('f',64))`, p)
+	r := seedRelease(t, p, "1.0.0", false, "linux", "go")
+	a := seedArtifact(t, r, "source", "cli.tar.gz")
+	offer := seedOffer(t, p, "free", "source", "login", "include_future", &stdLic)
+	mapArtifacts(t, offer, a)
+	if err := admin.PublishRelease(ctx, pool, adminID, r, "req"); err != nil {
+		t.Fatalf("publish release: %v", err)
+	}
+	if _, _, err := admin.Publish(ctx, pool, adminID, p, "req"); err != nil {
+		t.Fatalf("initial publish: %v", err)
+	}
+
+	newTitle := "线上新标题"
+	if err := admin.Update(ctx, pool, adminID, p, "req", admin.ProjectPatch{
+		Translations: []admin.TranslationPatch{{Locale: "zh-Hans", Title: newTitle}},
+	}); err != nil {
+		t.Fatalf("draft update: %v", err)
+	}
+
+	public, err := catalog.Get(ctx, pool, "draft-overlay", "zh-Hans", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public.Title == newTitle {
+		t.Fatal("published content must not change before publish")
+	}
+	adminView, err := admin.Detail(ctx, pool, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adminView.Title != newTitle || !adminView.HasDraft {
+		t.Fatalf("admin must see draft: title=%q has_draft=%v", adminView.Title, adminView.HasDraft)
+	}
+	preview, err := catalog.PreviewByID(ctx, pool, p, "zh-Hans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Title != newTitle {
+		t.Fatalf("preview title = %q, want %q", preview.Title, newTitle)
+	}
+	if publicAfterPreview, _ := catalog.Get(ctx, pool, "draft-overlay", "zh-Hans", false); publicAfterPreview.Title == newTitle {
+		t.Fatal("preview must not leak draft into public content")
+	}
+
+	if _, _, err := admin.Publish(ctx, pool, adminID, p, "req"); err != nil {
+		t.Fatalf("publish draft: %v", err)
+	}
+	public, err = catalog.Get(ctx, pool, "draft-overlay", "zh-Hans", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public.Title != newTitle {
+		t.Fatalf("published title = %q, want %q", public.Title, newTitle)
+	}
+}
+
+// ---------- 11c. 草稿产物删除：引用检查、封存保护、计数回收 ----------
+
+func TestDeleteDraftArtifact(t *testing.T) {
+	reset(t)
+	adminID := seedAdmin(t)
+	ctx := context.Background()
+	p := seedDraftProject(t, "delete-artifact", "cli")
+	r := seedRelease(t, p, "1.0.0", false)
+	a := seedArtifact(t, r, "source", "src.tar.gz")
+
+	if err := admin.DeleteArtifact(ctx, pool, fakeObjectStore{}, adminID, a, "req"); err != nil {
+		t.Fatalf("delete draft artifact: %v", err)
+	}
+	var count int
+	_ = pool.QueryRow(ctx, `SELECT artifact_count FROM releases WHERE id=$1`, r).Scan(&count)
+	if count != 0 {
+		t.Fatalf("artifact_count = %d, want 0", count)
+	}
+
+	a2 := seedArtifact(t, r, "source", "sealed.tar.gz")
+	sealRelease(t, r)
+	if err := admin.DeleteArtifact(ctx, pool, fakeObjectStore{}, adminID, a2, "req"); !errors.Is(err, admin.ErrState) {
+		t.Fatalf("sealed release must reject delete, got %v", err)
+	}
+
+	r2 := seedRelease(t, p, "1.1.0", false)
+	a3 := seedArtifact(t, r2, "source", "in-use.tar.gz")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO verifications (release_id, artifact_id, artifact_sha256, kind, result, performer_type)
+		VALUES ($1,$2,$3,'build','pass','author')`, r2, a3, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.DeleteArtifact(ctx, pool, fakeObjectStore{}, adminID, a3, "req"); !errors.Is(err, admin.ErrArtifactInUse) {
+		t.Fatalf("referenced artifact must reject delete, got %v", err)
+	}
+}
+
 // ---------- 12. 草稿预览：公开不可见、token 可读、媒体按项目隔离 ----------
 
 type fakeObjectStore struct{}
@@ -649,6 +804,7 @@ func (fakeObjectStore) Copy(context.Context, string, string, string) (string, er
 	return "v1", nil
 }
 func (fakeObjectStore) Delete(context.Context, string) error { return nil }
+func (fakeObjectStore) DeleteVersion(context.Context, string, string) error { return nil }
 func (fakeObjectStore) PresignGet(context.Context, string, string, string, time.Duration) (string, error) {
 	return "https://objects.invalid/get", nil
 }
@@ -930,7 +1086,57 @@ func TestLocaleFallbackExplicit(t *testing.T) {
 	}
 }
 
-// ---------- 16. 付费/试玩/外链不能走免费领取接口 ----------
+// ---------- 16. 销售状态与下架是独立开关 ----------
+
+func TestSalesStatusAndDelistAreIndependent(t *testing.T) {
+	reset(t)
+	adminID := seedAdmin(t)
+	ctx := context.Background()
+	p := seedProject(t, "lifecycle-admin")
+	if err := admin.SetSalesStatus(ctx, pool, adminID, p, "req", "suspended"); err != nil {
+		t.Fatalf("set sales status: %v", err)
+	}
+	var status, sales string
+	if err := pool.QueryRow(ctx, `SELECT status, sales_status FROM projects WHERE id=$1`, p).Scan(&status, &sales); err != nil {
+		t.Fatal(err)
+	}
+	if status != "published" || sales != "suspended" {
+		t.Fatalf("stop sale must not delist: status=%s sales=%s", status, sales)
+	}
+
+	if err := admin.Delist(ctx, pool, adminID, p, "req"); err != nil {
+		t.Fatalf("delist: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT status, sales_status FROM projects WHERE id=$1`, p).Scan(&status, &sales); err != nil {
+		t.Fatal(err)
+	}
+	if status != "delisted" || sales != "suspended" {
+		t.Fatalf("delist must not change sales: status=%s sales=%s", status, sales)
+	}
+
+	draft := seedDraftProject(t, "draft-lifecycle")
+	if err := admin.Delist(ctx, pool, adminID, draft, "req"); !errors.Is(err, admin.ErrState) {
+		t.Fatalf("delisting a draft must be rejected, got %v", err)
+	}
+}
+
+// ---------- 17. Admin 能读到授权摘要与条款正文 ----------
+
+func TestAdminLicenseTermsVisible(t *testing.T) {
+	reset(t)
+	lics, err := admin.Licenses(context.Background(), pool, "zh-Hans")
+	if err != nil {
+		t.Fatalf("licenses: %v", err)
+	}
+	if len(lics) == 0 {
+		t.Fatal("seed licenses missing")
+	}
+	if lics[0].TermsHash == "" || lics[0].SummaryMD == "" || lics[0].TermsMD == "" {
+		t.Fatalf("license terms must be visible: %+v", lics[0])
+	}
+}
+
+// ---------- 18. 付费/试玩/外链不能走免费领取接口 ----------
 
 func TestNonFreeOffersCannotBeGranted(t *testing.T) {
 	reset(t)

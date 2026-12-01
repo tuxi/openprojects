@@ -83,6 +83,7 @@ func (rt *Router) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/projects/{id}/offers", rt.adminOffers)
 	mux.HandleFunc("POST /admin/api/projects/{id}/offers", rt.adminCreateOffer)
 	mux.HandleFunc("GET /admin/api/projects/{id}/artifacts", rt.adminArtifacts)
+	mux.HandleFunc("DELETE /admin/api/artifacts/{id}", rt.adminDeleteArtifact)
 	mux.HandleFunc("PUT /admin/api/offers/{id}/artifacts", rt.adminSetOfferArtifacts)
 	mux.HandleFunc("GET /admin/api/projects/{id}/preview", rt.adminPreview)
 
@@ -92,6 +93,8 @@ func (rt *Router) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/uploads/presign", rt.adminPresignUpload)
 	mux.HandleFunc("POST /admin/api/uploads/complete", rt.adminCompleteUpload)
 	mux.HandleFunc("POST /admin/api/projects/{id}/block-downloads", rt.adminBlockDownloads)
+	mux.HandleFunc("POST /admin/api/projects/{id}/sales-status", rt.adminSetSalesStatus)
+	mux.HandleFunc("POST /admin/api/projects/{id}/delist", rt.adminDelist)
 	mux.HandleFunc("POST /admin/api/projects/{id}/preview-token", rt.adminPreviewToken)
 	mux.HandleFunc("PATCH /admin/api/media/{id}", rt.adminUpdateMedia)
 	mux.HandleFunc("DELETE /admin/api/media/{id}", rt.adminDeleteMedia)

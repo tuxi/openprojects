@@ -29,6 +29,7 @@ type ObjectStore interface {
 	HashObject(ctx context.Context, key string) (sha256Hex string, size int64, err error)
 	Copy(ctx context.Context, srcKey, srcETag, dstKey string) (versionID string, err error)
 	Delete(ctx context.Context, key string) error
+	DeleteVersion(ctx context.Context, key, versionID string) error
 }
 
 type PresignInput struct {

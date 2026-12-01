@@ -51,6 +51,14 @@ func Update(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, request
 			return err
 		}
 
+		// 已发布/已下架项目：编辑写草稿，公开内容保持不变，发布时再原子应用。
+		if status == "published" || status == "delisted" {
+			if err := updateDraft(ctx, tx, adminID, projectID, in); err != nil {
+				return err
+			}
+			return writeAudit(ctx, tx, adminID, "project.draft.update", "project", projectID, nil, in, requestID)
+		}
+
 		if _, err := tx.Exec(ctx, `
 			UPDATE projects SET
 			  maturity            = COALESCE($2, maturity),
@@ -125,13 +133,6 @@ func Update(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, request
 			}
 		}
 
-		// 已发布项目被修改 → 回到 draft，重新走校验（PS-701 的另一面：不允许边改边卖）
-		if status == "published" || status == "delisted" {
-			if _, err := tx.Exec(ctx,
-				`UPDATE projects SET status='draft', updated_at=now() WHERE id=$1`, projectID); err != nil {
-				return err
-			}
-		}
 		return writeAudit(ctx, tx, adminID, "project.update", "project", projectID, nil, in, requestID)
 	})
 }
