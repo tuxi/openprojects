@@ -1,101 +1,16 @@
+import type {
+  Category,
+  Media,
+  Offer,
+  ProjectDetail,
+  ProjectSummary,
+  Release,
+  Tag,
+} from "@objc/api-client";
+
+export type { Category, Media, Offer, ProjectDetail, ProjectSummary, Release, Tag };
+
 export type Locale = "zh-Hans" | "en";
-
-export type Category = { id: string; slug: string; name: string; parent_id: string | null };
-export type Tag = { id: string; slug: string; kind: string; name: string };
-
-export type ReleaseBrief = {
-  id: string;
-  version: string;
-  released_at: string | null;
-  display_level: "L0" | "L1" | "L2" | "L3";
-};
-
-export type ProjectSummary = {
-  id: string;
-  slug: string;
-  title: string;
-  tagline: string;
-  cover_url: string | null;
-  cover_purpose: string | null;
-  category: Category | null;
-  forms: string[];
-  tags: Tag[];
-  maturity: string;
-  maintenance_status: string;
-  has_free_source: boolean;
-  has_paid_source: boolean;
-  has_demo: boolean;
-  has_repo_link: boolean;
-  latest_release: ReleaseBrief | null;
-  published_at: string | null;
-};
-
-export type Offer = {
-  id: string;
-  code: string;
-  delivery_type: "source" | "binary" | "demo" | "repository" | "license";
-  access_policy: "public" | "login" | "purchase";
-  grant_scope: "single_release" | "all_releases" | "include_future";
-  external_url: string | null;
-  prices: { currency: string; amount_minor: number }[];
-  license: { name: string; version: string } | null;
-  artifact_count: number;
-};
-
-export type Artifact = { id: string; kind: string; filename: string; bytes: number; sha256: string };
-
-export type Release = ReleaseBrief & {
-  build_number: string | null;
-  channel: string;
-  status: string;
-  download_status: string;
-  build_status: string;
-  runtime_status: string;
-  toolchain: Record<string, string>;
-  min_os_version: string | null;
-  notes_md: string;
-  known_issues_md: string | null;
-  tags: Tag[];
-  artifacts: Artifact[];
-  verification: {
-    display_level: string;
-    latest_build: { result: string; at: string; environment: Record<string, unknown> } | null;
-    latest_run: { result: string; at: string } | null;
-    historical_build_pass_envs: Record<string, unknown>[];
-    first_build_pass_at: string | null;
-    is_stale: boolean;
-  } | null;
-};
-
-export type Media = {
-  id: string;
-  kind: string;
-  purpose: "live" | "historical" | "concept" | "technical" | "artwork";
-  url: string;
-  width: number | null;
-  height: number | null;
-  caption: string | null;
-  release_id: string | null;
-  is_primary: boolean;
-};
-
-export type ProjectDetail = ProjectSummary & {
-  description_md: string;
-  requirements_md: string | null;
-  what_works_md: string;
-  not_implemented_md: string | null;
-  known_issues_md: string;
-  completion_note_md: string | null;
-  development_method: string;
-  source_origin: string;
-  source_origin_note: string | null;
-  license_note: string | null;
-  download_blocked: boolean;
-  download_blocked_reason: string | null;
-  media: Media[];
-  offers: Offer[];
-  releases: Release[];
-};
 
 export async function getPreview(locale: string, token: string): Promise<ProjectResult | null> {
   const res = await request<ProjectDetail>(

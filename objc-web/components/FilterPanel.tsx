@@ -136,38 +136,44 @@ export function FilterPanel({
             : "flex flex-col"
         }
       >
-        <Section title={t.groups.platform}>
-          {platform.map((tag) => (
-            <Option
-              key={tag.slug}
-              href={hrefWith(locale, params, "platform", tag.slug)}
-              label={tag.name}
-              checked={active("platform").includes(tag.slug)}
-            />
-          ))}
-        </Section>
+        {platform.length > 0 ? (
+          <Section title={t.groups.platform}>
+            {platform.map((tag) => (
+              <Option
+                key={tag.slug}
+                href={hrefWith(locale, params, "platform", tag.slug)}
+                label={tag.name}
+                checked={active("platform").includes(tag.slug)}
+              />
+            ))}
+          </Section>
+        ) : null}
 
-        <Section title={t.groups.language}>
-          {language.map((tag) => (
-            <Option
-              key={tag.slug}
-              href={hrefWith(locale, params, "language", tag.slug)}
-              label={tag.name}
-              checked={active("language").includes(tag.slug)}
-            />
-          ))}
-        </Section>
+        {language.length > 0 ? (
+          <Section title={t.groups.language}>
+            {language.map((tag) => (
+              <Option
+                key={tag.slug}
+                href={hrefWith(locale, params, "language", tag.slug)}
+                label={tag.name}
+                checked={active("language").includes(tag.slug)}
+              />
+            ))}
+          </Section>
+        ) : null}
 
-        <Section title={t.groups.framework} defaultOpen={false}>
-          {framework.map((tag) => (
-            <Option
-              key={tag.slug}
-              href={hrefWith(locale, params, "framework", tag.slug)}
-              label={tag.name}
-              checked={active("framework").includes(tag.slug)}
-            />
-          ))}
-        </Section>
+        {framework.length > 0 ? (
+          <Section title={t.groups.framework} defaultOpen={false}>
+            {framework.map((tag) => (
+              <Option
+                key={tag.slug}
+                href={hrefWith(locale, params, "framework", tag.slug)}
+                label={tag.name}
+                checked={active("framework").includes(tag.slug)}
+              />
+            ))}
+          </Section>
+        ) : null}
 
         <Section title={t.groups.availability}>
           {availability.map((k) => (
