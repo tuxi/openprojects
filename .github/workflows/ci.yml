@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go unit + integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: objc
+          POSTGRES_PASSWORD: objc
+          POSTGRES_DB: objc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U objc -d objc_test"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+      minio:
+        image: bitnamilegacy/minio:latest
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        ports:
+          - 9000:9000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: objc-server/go.mod
+          cache-dependency-path: objc-server/go.sum
+
+      - name: Wait for MinIO
+        run: curl --retry 30 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:9000/minio/health/live
+
+      - name: Unit tests
+        run: make test-unit
+
+      - name: Go vet
+        run: make lint
+
+      - name: Integration tests (PostgreSQL + MinIO)
+        run: make test-e2e
+        env:
+          TEST_DATABASE_URL: postgres://objc:objc@127.0.0.1:5432/objc_test?sslmode=disable
+          TEST_S3_ENDPOINT: 127.0.0.1:9000
+          TEST_S3_KEY: minioadmin
+          TEST_S3_SECRET: minioadmin
+          TEST_S3_BUCKET: objc-test
+
+  web:
+    name: Web lint + typecheck + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: objc-web/package-lock.json
+      - run: npm ci
+        working-directory: objc-web
+      - run: npm run lint
+        working-directory: objc-web
+      - run: npm run typecheck
+        working-directory: objc-web
+      - run: npm run build
+        working-directory: objc-web
+        env:
+          NODE_OPTIONS: ""
+
+  admin:
+    name: Admin lint + typecheck + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: objc-admin/package-lock.json
+      - run: npm ci
+        working-directory: objc-admin
+      - run: npm run lint
+        working-directory: objc-admin
+      - run: npm run typecheck
+        working-directory: objc-admin
+      - run: npm run build
+        working-directory: objc-admin
+        env:
+          NODE_OPTIONS: ""
+
+  contract:
+    name: OpenAPI generated types are current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: make api-check
+
+  browser:
+    name: Playwright core journey
+    runs-on: ubuntu-latest
+    needs: [go, web, admin]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: objc-server/go.mod
+          cache-dependency-path: objc-server/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            objc-web/package-lock.json
+            objc-admin/package-lock.json
+
+      - run: npm ci
+      - run: npm ci
+        working-directory: objc-web
+      - run: npm ci
+        working-directory: objc-admin
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Start isolated stack and run browser journey
+        run: ./scripts/browser-e2e.sh
