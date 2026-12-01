@@ -18,6 +18,7 @@
 | v0.1 | 2026-11-29 | 首版。Project/Release/Artifact/Verification/Order/Entitlement 主线。 |
 | v0.2 | 2026-11-29 | **移除 `project.kind` 四态**，改为公开状态/销售状态/提供物/授权四维解耦。新增 maturity、maintenance_status、development_method、media_purpose；`source_origin` 与开发方式分离。技术规格下沉 Release（`release_tags`），项目级标签仅作聚合筛选。验证改为「多能力 + 多环境 + 追加记录 + 派生视图」，删除 `releases.verification_level` 存储列。License 拆出不可变 `license_versions`。Entitlement 增加授权范围与撤销/重授兼容。新增对象存储不可变策略与下载校验链。约束与规则编号按域重构（DB-xx / PS-xxx 一一对应）。 |
 | v0.3 | 2026-11-30 | **补齐 Offer↔Artifact 交付关系**：新增 `offer_artifacts` 交付清单与 `entitlement_artifacts` 权益快照，下载鉴权以快照为准，杜绝「免费权益下付费文件」。Entitlement 唯一索引加入 `release_id`，支持同一 Offer 分版本获取。`maintenance_status` 增加 `unknown`。`artifacts` 增加 `storage_version_id`（下载固定对象版本）。`downloads` 更名 `download_requests` 并明确「签发≠下载完成」。新增项目级紧急封禁字段。约束扩至 DB-24。 |
+| v0.4 | 2026-12-02 | **第三方项目整理（开源收录/历史翻新/技术评测）结构化来源**：Project 层新增 `original_author` / `upstream_repo_url` / `upstream_spdx` / `curation_note`；Release 层新增 `upstream_version` / `upstream_commit_sha` / `upstream_spdx`（版本级覆盖）/ `modification_note` / `redistribution_status` / `redistribution_basis` / `third_party_note`。新增 PS-117（上游来源可核对）与 PS-406（再分发授权红线：prohibited/unknown 版本禁止挂 source/binary Offer）。身份区分：平台是整理者/修复者/验证者，不得冒充原始作者。 |
 
 ---
 
@@ -227,6 +228,7 @@ source_origin:        self_authored | work_for_hire | licensed | open_source_der
 
 release_status:       draft | published | unlisted
 download_status:      enabled | disabled
+redistribution_status: allowed | restricted | prohibited | unknown
 build_status:         unknown | passing | failing | partial
 runtime_status:       unknown | running | not_running | partial
 
@@ -371,6 +373,9 @@ CREATE TABLE projects (
                         CHECK (source_origin IN ('self_authored','work_for_hire','licensed','open_source_derivative','third_party_resale')),
   source_origin_note  text,                       -- 权属说明/授权方/上游仓库与许可证
   license_note        text,                       -- 第三方依赖与商业素材说明
+  original_author     text,                       -- 原始作者（第三方整理项目；平台身份是整理者，不得填成自己）
+  upstream_repo_url   text,                       -- 上游仓库地址（open_source_derivative 必填，PS-117）
+  upstream_spdx       text,                       -- 上游许可证 SPDX（未知允许留空，但源码再分发会被 PS-406 拦截）
 
   -- 归属（P2 卖家入驻预留）
   owner_type          text NOT NULL DEFAULT 'platform' CHECK (owner_type IN ('platform','seller')),
@@ -431,6 +436,22 @@ CREATE INDEX idx_projects_free     ON projects (published_at DESC) WHERE has_fre
 
 > **`development_method` 与 `source_origin` 必须分开**：AI 辅助是「怎么写的」，权属是「凭什么能卖」。二者混在一列会让「AI 生成但我拥有版权」这种最常见的情况无法表达。
 
+#### 第三方整理字段（Project 层默认 + Release 层覆盖）
+
+| 字段 | 层 | 说明 |
+|------|----|------|
+| `original_author` | Project | 原始作者。**平台是整理者/修复者/移植者/验证者，身份不得混淆**（PS-117） |
+| `upstream_repo_url` | Project | 上游仓库地址；`open_source_derivative` 必填且必须可核对 |
+| `upstream_spdx` | Project | 上游许可证 SPDX 默认值；未知允许留空，但 PS-406 会拦源码分发 |
+| `curation_note` | Project translations | 平台整理说明（多语言） |
+| `upstream_version` / `upstream_commit_sha` | Release | 该版本基于的上游基线；不同 Release 可基于不同 commit |
+| `upstream_spdx`（Release） | Release | 覆盖项目级默认；不同版本可以有不同许可证基线 |
+| `modification_note` | Release translations | 平台修复与迁移说明（多语言） |
+| `redistribution_status` | Release | `allowed / restricted / prohibited / unknown`；`restricted` 必填 `redistribution_basis` |
+| `third_party_note` | Release | 源码许可证不覆盖的素材/音乐/字体/SDK 限制逐项说明 |
+
+> **红线（PS-406，仅第三方权属项目）**：`source_origin` 为 `open_source_derivative`/`licensed`/`third_party_resale` 时，`redistribution_status` 为 `prohibited` 或 `unknown` 的版本，其产物不得挂到 `source/binary` 可分发 Offer；`repository` 外链与展示型资料不受限。**平台验证通过不等于取得分发授权。**
+
 ```sql
 CREATE TABLE project_translations (
   project_id            uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -443,6 +464,7 @@ CREATE TABLE project_translations (
   not_implemented_md    text,                     -- 未实现
   known_issues_md       text NOT NULL,            -- 已知问题（必填）
   completion_note_md    text,                     -- 完成度说明（未完成项目必填）
+  curation_note         text,                     -- 平台整理说明（整理者身份与贡献，PS-117）
   seo_title             text,
   seo_description       text,
   is_machine_translated boolean NOT NULL DEFAULT false,
@@ -544,6 +566,15 @@ CREATE TABLE releases (
   toolchain          jsonb NOT NULL DEFAULT '{}'::jsonb,
   -- {"xcode":"26.1","swift":"6.2","sdk":"iphoneos26.1","node":"22.3","note":"..."}
 
+  -- 第三方整理：上游基线与再分发（原创项目全部留空/unknown）
+  upstream_version      text,                   -- 基于的上游版本
+  upstream_commit_sha   text,                   -- 基于的上游 commit（可核对）
+  upstream_spdx         text,                   -- 该版本对应的上游许可证（可覆盖项目级默认）
+  redistribution_status text NOT NULL DEFAULT 'unknown'
+                          CHECK (redistribution_status IN ('allowed','restricted','prohibited','unknown')),
+  redistribution_basis  text,                   -- 授权依据（restricted 必填，PS-406）
+  third_party_note      text,                   -- 第三方素材/SDK 资源限制说明
+
   bytes_total        bigint NOT NULL DEFAULT 0,
   artifact_count     int NOT NULL DEFAULT 0,
   sealed             boolean NOT NULL DEFAULT false,
@@ -562,6 +593,7 @@ CREATE TABLE release_translations (
   notes_md        text NOT NULL,
   known_issues_md text,
   install_md      text,
+  modification_note text,                       -- 平台修复与迁移说明（身份=修复者，PS-117）
   is_machine_translated boolean NOT NULL DEFAULT false,
   PRIMARY KEY (release_id, locale)
 );

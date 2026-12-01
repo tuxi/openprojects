@@ -1095,6 +1095,24 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
             <Descriptions.Item label="标签">
               {r.tag_slugs.length ? r.tag_slugs.join(", ") : "—"}
             </Descriptions.Item>
+            <Descriptions.Item label="再分发">
+              <Tag
+                color={
+                  r.redistribution_status === "allowed"
+                    ? "green"
+                    : r.redistribution_status === "restricted"
+                      ? "orange"
+                      : r.redistribution_status === "prohibited"
+                        ? "red"
+                        : "default"
+                }
+              >
+                {r.redistribution_status}
+              </Tag>
+            </Descriptions.Item>
+            <Descriptions.Item label="上游基线">
+              {[r.upstream_version, r.upstream_spdx].filter(Boolean).join(" · ") || "—"}
+            </Descriptions.Item>
           </Descriptions>
           <div style={{ fontSize: 12, color: "#5b564d" }}>{r.notes_md || "无版本说明"}</div>
           {r.artifacts.length > 0 ? (
@@ -1155,6 +1173,13 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
               runtime_status: v.runtime_status,
               tag_slugs: v.tag_slugs,
               notes_md: v.notes_md,
+              upstream_version: v.upstream_version || "",
+              upstream_commit_sha: v.upstream_commit_sha || "",
+              upstream_spdx: v.upstream_spdx || "",
+              redistribution_status: v.redistribution_status,
+              redistribution_basis: v.redistribution_basis || "",
+              third_party_note: v.third_party_note || "",
+              modification_note: v.modification_note || "",
             });
             setOpen(false);
             form.resetFields();
@@ -1211,6 +1236,34 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
           <Form.Item name="notes_md" label="版本说明">
             <Input.TextArea rows={3} />
           </Form.Item>
+          <Form.Item name="upstream_version" label="上游版本（第三方整理项目填，原创留空）">
+            <Input placeholder="如 upstream v2.3.1 或 commit 日期" />
+          </Form.Item>
+          <Form.Item name="upstream_commit_sha" label="上游 commit SHA">
+            <Input placeholder="40 位 commit hash，可核对基线" />
+          </Form.Item>
+          <Form.Item name="upstream_spdx" label="本版本上游许可证 SPDX">
+            <Input placeholder="MIT / GPL-3.0-or-later；未知留空" />
+          </Form.Item>
+          <Form.Item name="redistribution_status" label="再分发状态（prohibited/unknown 的版本不能挂源码 Offer）">
+            <Select
+              options={[
+                { value: "allowed", label: "allowed · 允许再分发" },
+                { value: "restricted", label: "restricted · 有条件（须填授权依据）" },
+                { value: "prohibited", label: "prohibited · 禁止再分发" },
+                { value: "unknown", label: "unknown · 未确认" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="redistribution_basis" label="授权依据（restricted 必填）">
+            <Input placeholder="上游许可证条款 / 原作者书面授权" />
+          </Form.Item>
+          <Form.Item name="modification_note" label="平台修复与迁移说明">
+            <Input.TextArea rows={2} placeholder="如：64 位指针宽度修复、废弃 API 替换清单。" />
+          </Form.Item>
+          <Form.Item name="third_party_note" label="第三方素材 / SDK 限制说明">
+            <Input.TextArea rows={2} placeholder="源码许可证不覆盖的素材、音乐、字体在此逐项说明。" />
+          </Form.Item>
         </Form>
       </Modal>
 
@@ -1235,6 +1288,13 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
               runtime_status: v.runtime_status,
               tag_slugs: v.tag_slugs ?? [],
               notes_md: v.notes_md ?? "",
+              upstream_version: v.upstream_version || "",
+              upstream_commit_sha: v.upstream_commit_sha || "",
+              upstream_spdx: v.upstream_spdx || "",
+              redistribution_status: v.redistribution_status,
+              redistribution_basis: v.redistribution_basis || "",
+              third_party_note: v.third_party_note || "",
+              modification_note: v.modification_note || "",
             });
             message.success("版本已更新");
             setEditing(null);
@@ -1259,6 +1319,13 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
               other: editing.toolchain?.other ?? "",
               tag_slugs: editing.tag_slugs,
               notes_md: editing.notes_md,
+              upstream_version: editing.upstream_version ?? "",
+              upstream_commit_sha: editing.upstream_commit_sha ?? "",
+              upstream_spdx: editing.upstream_spdx ?? "",
+              redistribution_status: editing.redistribution_status ?? "unknown",
+              redistribution_basis: editing.redistribution_basis ?? "",
+              third_party_note: editing.third_party_note ?? "",
+              modification_note: editing.modification_note ?? "",
             }}
           >
             <Form.Item name="version" label="版本号" rules={[{ required: true }]}>
@@ -1301,6 +1368,34 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
             <Form.Item name="notes_md" label="版本说明">
               <Input.TextArea rows={3} />
             </Form.Item>
+            <Form.Item name="upstream_version" label="上游版本（第三方整理项目填，原创留空）">
+              <Input placeholder="如 upstream v2.3.1 或 commit 日期" />
+            </Form.Item>
+            <Form.Item name="upstream_commit_sha" label="上游 commit SHA">
+              <Input placeholder="40 位 commit hash，可核对基线" />
+            </Form.Item>
+            <Form.Item name="upstream_spdx" label="本版本上游许可证 SPDX">
+              <Input placeholder="MIT / GPL-3.0-or-later；未知留空" />
+            </Form.Item>
+            <Form.Item name="redistribution_status" label="再分发状态（prohibited/unknown 的版本不能挂源码 Offer）">
+              <Select
+                options={[
+                  { value: "allowed", label: "allowed · 允许再分发" },
+                  { value: "restricted", label: "restricted · 有条件（须填授权依据）" },
+                  { value: "prohibited", label: "prohibited · 禁止再分发" },
+                  { value: "unknown", label: "unknown · 未确认" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="redistribution_basis" label="授权依据（restricted 必填）">
+              <Input placeholder="上游许可证条款 / 原作者书面授权" />
+            </Form.Item>
+            <Form.Item name="modification_note" label="平台修复与迁移说明">
+              <Input.TextArea rows={2} placeholder="如：64 位指针宽度修复、废弃 API 替换清单。" />
+            </Form.Item>
+            <Form.Item name="third_party_note" label="第三方素材 / SDK 限制说明">
+              <Input.TextArea rows={2} placeholder="源码许可证不覆盖的素材、音乐、字体在此逐项说明。" />
+            </Form.Item>
           </Form>
         ) : null}
       </Modal>
@@ -1309,18 +1404,36 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
 }
 
 function OwnershipStep({ p, onSaved, onDirty }: { p: AdminProject; onSaved: () => void; onDirty: () => void }) {
+  const defaultTr = p.translations?.find((t) => t.locale === p.default_locale);
   return (
     <Card size="small" title="权属与依赖声明">
       <Form
         key={p.updated_at}
         layout="vertical"
         onValuesChange={onDirty}
-        initialValues={{ source_origin_note: p.source_origin_note ?? "", license_note: p.license_note ?? "" }}
+        initialValues={{
+          source_origin_note: p.source_origin_note ?? "",
+          license_note: p.license_note ?? "",
+          original_author: p.original_author ?? "",
+          upstream_repo_url: p.upstream_repo_url ?? "",
+          upstream_spdx: p.upstream_spdx ?? "",
+          curation_note: defaultTr?.curation_note ?? "",
+        }}
         onFinish={async (v) => {
           try {
             await api.patchProject(p.id, {
               source_origin_note: v.source_origin_note,
               license_note: v.license_note,
+              original_author: v.original_author,
+              upstream_repo_url: v.upstream_repo_url,
+              upstream_spdx: v.upstream_spdx,
+              translations: [
+                {
+                  locale: p.default_locale,
+                  title: defaultTr?.title ?? p.title,
+                  curation_note: v.curation_note,
+                },
+              ],
             });
             message.success("已保存");
             onSaved();
@@ -1333,11 +1446,23 @@ function OwnershipStep({ p, onSaved, onDirty }: { p: AdminProject; onSaved: () =
           type="warning"
           showIcon
           message="委托开发 / 已获授权 / 开源衍生 / 代理销售 必须填写来源"
-          description="开源衍生需写上游仓库与 SPDX 许可证；GPL/AGPL 需提示传染性。"
+          description="开源衍生需写上游仓库与 SPDX 许可证；GPL/AGPL 需提示传染性。平台身份是整理者/修复者，不得把平台填成原始作者。"
           style={{ marginBottom: 12 }}
         />
         <Form.Item name="source_origin_note" label="权属来源说明">
           <Input.TextArea rows={3} placeholder="如：基于 github.com/x/y（MIT）二次开发" />
+        </Form.Item>
+        <Form.Item name="original_author" label="原始作者（第三方整理项目必填）">
+          <Input placeholder="上游项目的作者或团队名" />
+        </Form.Item>
+        <Form.Item name="upstream_repo_url" label="上游仓库地址（开源衍生必填）">
+          <Input placeholder="https://github.com/owner/repo" />
+        </Form.Item>
+        <Form.Item name="upstream_spdx" label="原始许可证 SPDX（未知请留空并在说明中如实标注）">
+          <Input placeholder="MIT / GPL-3.0-or-later / Apache-2.0" />
+        </Form.Item>
+        <Form.Item name="curation_note" label="平台整理说明（整理者身份与贡献）">
+          <Input.TextArea rows={3} placeholder="如：由 objc.com 完成 64 位移植与构建修复；原作者信息见上。" />
         </Form.Item>
         <Form.Item name="license_note" label="第三方依赖 / 商业素材说明">
           <Input.TextArea rows={3} />

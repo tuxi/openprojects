@@ -1388,6 +1388,10 @@ components:
             source_origin: { $ref: "#/components/schemas/SourceOrigin" }
             source_origin_note: { type: string, nullable: true }
             license_note: { type: string, nullable: true }
+            original_author: { type: string, nullable: true, description: 原始作者（第三方整理项目） }
+            upstream_repo_url: { type: string, nullable: true, description: 上游仓库地址 }
+            upstream_spdx: { type: string, nullable: true, description: 上游许可证 SPDX（未知则留空） }
+            curation_note: { type: string, nullable: true, description: 平台整理说明（身份=整理者，不是原始作者） }
             download_blocked: { type: boolean }
             download_blocked_reason: { type: string, nullable: true }
             media:
@@ -1478,7 +1482,7 @@ components:
           required:
             [build_number, channel, status, download_status, build_status,
              runtime_status, toolchain, min_os_version, notes_md, known_issues_md,
-             tags, artifacts, verification]
+             redistribution_status, tags, artifacts, verification]
           properties:
             build_number: { type: string, nullable: true }
             channel: { type: string, enum: [stable, beta] }
@@ -1492,6 +1496,12 @@ components:
             min_os_version: { type: string, nullable: true }
             notes_md: { type: string }
             known_issues_md: { type: string, nullable: true }
+            upstream_version: { type: string, nullable: true, description: 基于的上游版本 }
+            upstream_commit_sha: { type: string, nullable: true, description: 基于的上游 commit }
+            upstream_spdx: { type: string, nullable: true, description: 该版本对应的上游许可证 SPDX }
+            modification_note: { type: string, nullable: true, description: 平台修复与迁移说明（身份=修复者） }
+            redistribution_status: { $ref: "#/components/schemas/RedistributionStatus" }
+            third_party_note: { type: string, nullable: true, description: 第三方素材/SDK 等资源限制说明 }
             tags:
               type: array
               items: { $ref: "#/components/schemas/Tag" }
@@ -1629,6 +1639,9 @@ components:
             source_origin: { $ref: "#/components/schemas/SourceOrigin" }
             source_origin_note: { type: string, nullable: true }
             license_note: { type: string, nullable: true }
+            original_author: { type: string, nullable: true }
+            upstream_repo_url: { type: string, nullable: true }
+            upstream_spdx: { type: string, nullable: true }
             translations:
               type: array
               items:
@@ -1643,6 +1656,7 @@ components:
                   not_implemented_md: { type: string, nullable: true }
                   known_issues_md: { type: string, nullable: true }
                   completion_note_md: { type: string, nullable: true }
+                  curation_note: { type: string, nullable: true }
                   is_machine_translated: { type: boolean }
             download_blocked: { type: boolean }
             download_blocked_reason: { type: string, nullable: true }
@@ -1664,6 +1678,9 @@ components:
         source_origin: { $ref: "#/components/schemas/SourceOrigin" }
         source_origin_note: { type: string, nullable: true }
         license_note: { type: string, nullable: true }
+        original_author: { type: string, nullable: true, description: 原始作者；平台身份是整理者，不得填成自己 }
+        upstream_repo_url: { type: string, nullable: true }
+        upstream_spdx: { type: string, nullable: true }
         translations:
           type: array
           items:
@@ -1679,6 +1696,7 @@ components:
               not_implemented_md: { type: string, nullable: true }
               known_issues_md: { type: string, nullable: true }
               completion_note_md: { type: string, nullable: true }
+              curation_note: { type: string, nullable: true }
               is_machine_translated: { type: boolean }
 
     TaxItem:
@@ -1772,13 +1790,20 @@ components:
         notes_md: { type: string }
         known_issues_md: { type: string }
         install_md: { type: string }
+        upstream_version: { type: string, description: 基于的上游版本（第三方整理项目） }
+        upstream_commit_sha: { type: string }
+        upstream_spdx: { type: string }
+        redistribution_status: { $ref: "#/components/schemas/RedistributionStatus" }
+        redistribution_basis: { type: string, description: 授权依据（restricted 必填） }
+        third_party_note: { type: string, description: 第三方素材/SDK 资源限制说明 }
+        modification_note: { type: string, description: 平台修复与迁移说明 }
     AdminRelease:
       type: object
       required:
         [id, version, build_number, channel, status, download_status, build_status,
          runtime_status, toolchain, min_os_version, sealed, artifact_count,
-         bytes_total, notes_md, known_issues_md, install_md, tag_slugs,
-         released_at, artifacts]
+         bytes_total, notes_md, known_issues_md, install_md, redistribution_status,
+         tag_slugs, released_at, artifacts]
       properties:
         id: { type: string, format: uuid }
         version: { type: string }
@@ -1798,6 +1823,13 @@ components:
         notes_md: { type: string }
         known_issues_md: { type: string, nullable: true }
         install_md: { type: string, nullable: true }
+        upstream_version: { type: string, nullable: true }
+        upstream_commit_sha: { type: string, nullable: true }
+        upstream_spdx: { type: string, nullable: true }
+        redistribution_status: { $ref: "#/components/schemas/RedistributionStatus" }
+        redistribution_basis: { type: string, nullable: true }
+        third_party_note: { type: string, nullable: true }
+        modification_note: { type: string, nullable: true }
         tag_slugs:
           type: array
           items: { type: string }
@@ -1805,6 +1837,14 @@ components:
         artifacts:
           type: array
           items: { $ref: "#/components/schemas/AdminArtifact" }
+
+    RedistributionStatus:
+      type: string
+      enum: [allowed, restricted, prohibited, unknown]
+      description: >
+        该版本的源码/产物再分发状态。allowed=已确认可再分发；
+        restricted=有条件（须填 redistribution_basis）；prohibited=禁止；
+        unknown=未确认（会被 PS-403 拦截源码分发）。平台验证通过不等于取得分发授权。
 
     Violation:
       type: object

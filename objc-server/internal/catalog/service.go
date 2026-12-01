@@ -134,19 +134,25 @@ type RunObservation struct {
 
 type Release struct {
 	ReleaseBrief
-	BuildNumber    *string           `json:"build_number"`
-	Channel        string            `json:"channel"`
-	Status         string            `json:"status"`
-	DownloadStatus string            `json:"download_status"`
-	BuildStatus    string            `json:"build_status"`
-	RuntimeStatus  string            `json:"runtime_status"`
-	Toolchain      map[string]any    `json:"toolchain"`
-	MinOSVersion   *string           `json:"min_os_version"`
-	NotesMD        string            `json:"notes_md"`
-	KnownIssuesMD  *string           `json:"known_issues_md"`
-	Tags           []Tag             `json:"tags"`
-	Artifacts      []ArtifactBrief   `json:"artifacts"`
-	Verification   *VerificationView `json:"verification"`
+	BuildNumber          *string           `json:"build_number"`
+	Channel              string            `json:"channel"`
+	Status               string            `json:"status"`
+	DownloadStatus       string            `json:"download_status"`
+	BuildStatus          string            `json:"build_status"`
+	RuntimeStatus        string            `json:"runtime_status"`
+	Toolchain            map[string]any    `json:"toolchain"`
+	MinOSVersion         *string           `json:"min_os_version"`
+	NotesMD              string            `json:"notes_md"`
+	KnownIssuesMD        *string           `json:"known_issues_md"`
+	UpstreamVersion      *string           `json:"upstream_version"`
+	UpstreamCommitSha    *string           `json:"upstream_commit_sha"`
+	UpstreamSPDX         *string           `json:"upstream_spdx"`
+	ModificationNote     *string           `json:"modification_note"`
+	RedistributionStatus string            `json:"redistribution_status"`
+	ThirdPartyNote       *string           `json:"third_party_note"`
+	Tags                 []Tag             `json:"tags"`
+	Artifacts            []ArtifactBrief   `json:"artifacts"`
+	Verification         *VerificationView `json:"verification"`
 }
 
 type ProjectDetail struct {
@@ -163,6 +169,10 @@ type ProjectDetail struct {
 	SourceOrigin      string    `json:"source_origin"`
 	SourceOriginNote  *string   `json:"source_origin_note"`
 	LicenseNote       *string   `json:"license_note"`
+	OriginalAuthor    *string   `json:"original_author"`
+	UpstreamRepoURL   *string   `json:"upstream_repo_url"`
+	UpstreamSPDX      *string   `json:"upstream_spdx"`
+	CurationNote      *string   `json:"curation_note"`
 	DownloadBlocked   bool      `json:"download_blocked"`
 	BlockedReason     *string   `json:"download_blocked_reason"`
 	Media             []Media   `json:"media"`
@@ -361,6 +371,8 @@ func Get(ctx context.Context, pool Querier, slug, locale string, allowDraft bool
 		       COALESCE(t.known_issues_md, dt.known_issues_md, ''),
 		       COALESCE(t.completion_note_md, dt.completion_note_md),
 		       p.development_method, p.source_origin, p.source_origin_note, p.license_note,
+		       p.original_author, p.upstream_repo_url, p.upstream_spdx,
+		       COALESCE(t.curation_note, dt.curation_note),
 		       p.download_blocked, p.download_blocked_reason,
 		       (SELECT m.id::text FROM media m
 		         WHERE m.project_id = p.id AND m.purpose IN ('artwork','live','historical')
@@ -391,6 +403,7 @@ func Get(ctx context.Context, pool Querier, slug, locale string, allowDraft bool
 		&d.DescriptionMD, &d.RequirementsMD, &d.WhatWorksMD, &d.NotImplementedMD,
 		&d.KnownIssuesMD, &d.CompletionNoteMD,
 		&d.DevelopmentMethod, &d.SourceOrigin, &d.SourceOriginNote, &d.LicenseNote,
+		&d.OriginalAuthor, &d.UpstreamRepoURL, &d.UpstreamSPDX, &d.CurationNote,
 		&d.DownloadBlocked, &d.BlockedReason, &coverID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -653,6 +666,8 @@ func loadReleases(ctx context.Context, pool Querier, projectID, locale string) (
 		SELECT r.id, r.version, r.build_number, r.channel, r.status, r.download_status,
 		       r.build_status, r.runtime_status, r.toolchain, r.min_os_version,
 		       COALESCE(rt.notes_md, ''), rt.known_issues_md,
+		       r.upstream_version, r.upstream_commit_sha, r.upstream_spdx,
+		       rt.modification_note, r.redistribution_status, r.third_party_note,
 		       COALESCE(r.released_at, r.created_at)
 		FROM releases r
 		LEFT JOIN release_translations rt ON rt.release_id = r.id AND rt.locale = $2
@@ -670,7 +685,10 @@ func loadReleases(ctx context.Context, pool Querier, projectID, locale string) (
 		var toolchainRaw []byte
 		if err := rows.Scan(&r.ID, &r.Version, &r.BuildNumber, &r.Channel, &r.Status, &r.DownloadStatus,
 			&r.BuildStatus, &r.RuntimeStatus, &toolchainRaw, &r.MinOSVersion,
-			&r.NotesMD, &r.KnownIssuesMD, &releasedAt); err != nil {
+			&r.NotesMD, &r.KnownIssuesMD,
+			&r.UpstreamVersion, &r.UpstreamCommitSha, &r.UpstreamSPDX,
+			&r.ModificationNote, &r.RedistributionStatus, &r.ThirdPartyNote,
+			&releasedAt); err != nil {
 			return nil, err
 		}
 		var toolchain map[string]any

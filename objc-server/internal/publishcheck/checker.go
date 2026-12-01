@@ -4,6 +4,7 @@ package publishcheck
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,6 +59,8 @@ func CheckTx(ctx context.Context, q Querier, projectID string) (Result, error) {
 		maturity       string
 		sourceOrigin   string
 		sourceNote     *string
+		upstreamURL    *string
+		upstreamSPDX   *string
 		title          *string
 		description    *string
 		whatWorks      *string
@@ -66,11 +69,12 @@ func CheckTx(ctx context.Context, q Querier, projectID string) (Result, error) {
 	)
 	err := q.QueryRow(ctx, `
 		SELECT p.default_locale, p.maturity, p.source_origin, p.source_origin_note,
+		       p.upstream_repo_url, p.upstream_spdx,
 		       t.title, t.description_md, t.what_works_md, t.known_issues_md, t.completion_note_md
 		FROM projects p
 		LEFT JOIN project_translations t ON t.project_id = p.id AND t.locale = p.default_locale
 		WHERE p.id = $1`, projectID,
-	).Scan(&defaultLocale, &maturity, &sourceOrigin, &sourceNote,
+	).Scan(&defaultLocale, &maturity, &sourceOrigin, &sourceNote, &upstreamURL, &upstreamSPDX,
 		&title, &description, &whatWorks, &knownIssues, &completionNote)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -106,6 +110,21 @@ func CheckTx(ctx context.Context, q Querier, projectID string) (Result, error) {
 		if empty(sourceNote) {
 			c.add("PS-114", "block", "source_origin_note", "该权属类型必须填写来源说明",
 				"填写授权方或上游仓库与 SPDX 许可证")
+		}
+	}
+
+	// PS-117 开源衍生必须提供可核对的上游来源；许可证未知允许如实留空，
+	// 但此时再分发状态必须保持 prohibited/unknown，由 PS-406 拦截源码分发。
+	if sourceOrigin == "open_source_derivative" {
+		if empty(upstreamURL) {
+			c.add("PS-117", "block", "upstream_repo_url",
+				"开源衍生项目必须提供上游仓库地址",
+				"填写可核对的上游仓库 URL，让用户能对比原始项目与平台整理内容")
+		}
+		if empty(upstreamSPDX) && !empty(upstreamURL) {
+			c.add("PS-117", "warn", "upstream_spdx",
+				"上游许可证（SPDX）未填写",
+				"许可证未知请如实留空并说明，源码再分发会被 PS-406 拦截")
 		}
 	}
 
@@ -147,6 +166,33 @@ func CheckTx(ctx context.Context, q Querier, projectID string) (Result, error) {
 			c.add("PS-402", "block", "offers["+o.code+"].license",
 				"Offer「"+o.code+"」没有授权条款",
 				"选择一份授权（免费项目可用 MIT 或平台标准免费授权）")
+		}
+	}
+
+	// PS-406 再分发授权红线：平台验证通过不等于取得分发授权。
+	// 仅约束第三方权属项目（原创/委托项目的源码权属明确，不受此规则限制）。
+	// 禁止再分发或状态未知的版本，其产物不得挂到 source/binary 可分发 Offer 上；
+	// restricted 必须写明授权依据。repository 外链（不经过平台分发）不受限。
+	thirdPartyOrigin := sourceOrigin == "open_source_derivative" ||
+		sourceOrigin == "licensed" || sourceOrigin == "third_party_resale"
+	if thirdPartyOrigin && len(deliverableOffers) > 0 {
+		bad, err := c.releasesWithoutRedistribution()
+		if err != nil {
+			return Result{}, err
+		}
+		if len(bad) > 0 {
+			c.add("PS-406", "block", "redistribution",
+				"存在可分发 Offer，但以下版本没有再分发授权："+strings.Join(bad, "、"),
+				"为相关版本确认再分发状态（allowed/restricted + 授权依据），或改为 repository 外链 Offer")
+		}
+		restrictedMissingBasis, err := c.restrictedMissingBasis()
+		if err != nil {
+			return Result{}, err
+		}
+		if len(restrictedMissingBasis) > 0 {
+			c.add("PS-406", "block", "redistribution_basis",
+				"再分发状态为 restricted 的版本缺少授权依据："+strings.Join(restrictedMissingBasis, "、"),
+				"填写授权依据（上游许可证条款/书面授权），没有依据请改为 prohibited")
 		}
 	}
 
@@ -336,6 +382,49 @@ func (c *checker) unmappedArtifacts() (int, error) {
 		WHERE r.project_id = $1
 		  AND NOT EXISTS (SELECT 1 FROM offer_artifacts oa WHERE oa.artifact_id = a.id)`, c.projectID).Scan(&n)
 	return n, err
+}
+
+// releasesWithoutRedistribution 返回禁止再分发或状态未知、且有产物挂到可分发 Offer 的版本号。
+func (c *checker) releasesWithoutRedistribution() ([]string, error) {
+	rows, err := c.q.Query(c.ctx, `
+		SELECT DISTINCT r.version
+		FROM releases r
+		JOIN artifacts a ON a.release_id = r.id
+		JOIN offer_artifacts oa ON oa.artifact_id = a.id
+		JOIN offers o ON o.id = oa.offer_id
+		WHERE r.project_id = $1
+		  AND o.is_active AND o.delivery_type IN ('source','binary')
+		  AND r.redistribution_status IN ('prohibited','unknown')`, c.projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanVersions(rows)
+}
+
+// restrictedMissingBasis 返回 restricted 但没写授权依据的版本号。
+func (c *checker) restrictedMissingBasis() ([]string, error) {
+	rows, err := c.q.Query(c.ctx, `
+		SELECT version FROM releases
+		WHERE project_id = $1 AND redistribution_status = 'restricted'
+		  AND (redistribution_basis IS NULL OR redistribution_basis = '')`, c.projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanVersions(rows)
+}
+
+func scanVersions(rows pgx.Rows) ([]string, error) {
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 func empty(s *string) bool { return s == nil || *s == "" }

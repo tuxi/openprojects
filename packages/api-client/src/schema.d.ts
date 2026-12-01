@@ -849,6 +849,14 @@ export interface components {
             source_origin: components["schemas"]["SourceOrigin"];
             source_origin_note: string | null;
             license_note: string | null;
+            /** @description 原始作者（第三方整理项目） */
+            original_author?: string | null;
+            /** @description 上游仓库地址 */
+            upstream_repo_url?: string | null;
+            /** @description 上游许可证 SPDX（未知则留空） */
+            upstream_spdx?: string | null;
+            /** @description 平台整理说明（身份=整理者，不是原始作者） */
+            curation_note?: string | null;
             download_blocked: boolean;
             download_blocked_reason: string | null;
             media: components["schemas"]["Media"][];
@@ -929,6 +937,17 @@ export interface components {
             min_os_version: string | null;
             notes_md: string;
             known_issues_md: string | null;
+            /** @description 基于的上游版本 */
+            upstream_version?: string | null;
+            /** @description 基于的上游 commit */
+            upstream_commit_sha?: string | null;
+            /** @description 该版本对应的上游许可证 SPDX */
+            upstream_spdx?: string | null;
+            /** @description 平台修复与迁移说明（身份=修复者） */
+            modification_note?: string | null;
+            redistribution_status: components["schemas"]["RedistributionStatus"];
+            /** @description 第三方素材/SDK 等资源限制说明 */
+            third_party_note?: string | null;
             tags: components["schemas"]["Tag"][];
             artifacts: components["schemas"]["ArtifactBrief"][];
             verification: components["schemas"]["VerificationView"];
@@ -1039,6 +1058,9 @@ export interface components {
             source_origin: components["schemas"]["SourceOrigin"];
             source_origin_note: string | null;
             license_note: string | null;
+            original_author?: string | null;
+            upstream_repo_url?: string | null;
+            upstream_spdx?: string | null;
             translations: {
                 locale?: components["schemas"]["Locale"];
                 title?: string;
@@ -1049,6 +1071,7 @@ export interface components {
                 not_implemented_md?: string | null;
                 known_issues_md?: string | null;
                 completion_note_md?: string | null;
+                curation_note?: string | null;
                 is_machine_translated?: boolean;
             }[];
             download_blocked: boolean;
@@ -1067,6 +1090,10 @@ export interface components {
             source_origin?: components["schemas"]["SourceOrigin"];
             source_origin_note?: string | null;
             license_note?: string | null;
+            /** @description 原始作者；平台身份是整理者，不得填成自己 */
+            original_author?: string | null;
+            upstream_repo_url?: string | null;
+            upstream_spdx?: string | null;
             translations?: {
                 locale: components["schemas"]["Locale"];
                 title: string;
@@ -1077,6 +1104,7 @@ export interface components {
                 not_implemented_md?: string | null;
                 known_issues_md?: string | null;
                 completion_note_md?: string | null;
+                curation_note?: string | null;
                 is_machine_translated?: boolean;
             }[];
         };
@@ -1155,6 +1183,17 @@ export interface components {
             notes_md?: string;
             known_issues_md?: string;
             install_md?: string;
+            /** @description 基于的上游版本（第三方整理项目） */
+            upstream_version?: string;
+            upstream_commit_sha?: string;
+            upstream_spdx?: string;
+            redistribution_status?: components["schemas"]["RedistributionStatus"];
+            /** @description 授权依据（restricted 必填） */
+            redistribution_basis?: string;
+            /** @description 第三方素材/SDK 资源限制说明 */
+            third_party_note?: string;
+            /** @description 平台修复与迁移说明 */
+            modification_note?: string;
         };
         AdminRelease: {
             /** Format: uuid */
@@ -1176,10 +1215,22 @@ export interface components {
             notes_md: string;
             known_issues_md: string | null;
             install_md: string | null;
+            upstream_version?: string | null;
+            upstream_commit_sha?: string | null;
+            upstream_spdx?: string | null;
+            redistribution_status: components["schemas"]["RedistributionStatus"];
+            redistribution_basis?: string | null;
+            third_party_note?: string | null;
+            modification_note?: string | null;
             tag_slugs: string[];
             released_at: string | null;
             artifacts: components["schemas"]["AdminArtifact"][];
         };
+        /**
+         * @description 该版本的源码/产物再分发状态。allowed=已确认可再分发； restricted=有条件（须填 redistribution_basis）；prohibited=禁止； unknown=未确认（会被 PS-403 拦截源码分发）。平台验证通过不等于取得分发授权。
+         * @enum {string}
+         */
+        RedistributionStatus: "allowed" | "restricted" | "prohibited" | "unknown";
         Violation: {
             /** @example PS-130 */
             code: string;

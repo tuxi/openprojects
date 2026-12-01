@@ -24,6 +24,7 @@ type TranslationPatch struct {
 	NotImplementedMD    *string `json:"not_implemented_md"`
 	KnownIssuesMD       *string `json:"known_issues_md"`
 	CompletionNoteMD    *string `json:"completion_note_md"`
+	CurationNote        *string `json:"curation_note"`
 	IsMachineTranslated *bool   `json:"is_machine_translated"`
 }
 
@@ -37,6 +38,9 @@ type ProjectPatch struct {
 	SourceOrigin      *string            `json:"source_origin"`
 	SourceOriginNote  *string            `json:"source_origin_note"`
 	LicenseNote       *string            `json:"license_note"`
+	OriginalAuthor    *string            `json:"original_author"`
+	UpstreamRepoURL   *string            `json:"upstream_repo_url"`
+	UpstreamSPDX      *string            `json:"upstream_spdx"`
 	IsFeatured        *bool              `json:"is_featured"`
 	Translations      []TranslationPatch `json:"translations"`
 }
@@ -69,10 +73,14 @@ func Update(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, request
 			  license_note        = CASE WHEN $7::text IS NULL THEN license_note ELSE NULLIF($7,'') END,
 			  primary_category_id = COALESCE($8::uuid, primary_category_id),
 			  is_featured         = COALESCE($9, is_featured),
+			  original_author     = CASE WHEN $10::text IS NULL THEN original_author ELSE NULLIF($10,'') END,
+			  upstream_repo_url   = CASE WHEN $11::text IS NULL THEN upstream_repo_url ELSE NULLIF($11,'') END,
+			  upstream_spdx       = CASE WHEN $12::text IS NULL THEN upstream_spdx ELSE NULLIF($12,'') END,
 			  updated_at          = now()
 			WHERE id = $1`,
 			projectID, in.Maturity, in.MaintenanceStatus, in.DevelopmentMethod, in.SourceOrigin,
-			in.SourceOriginNote, in.LicenseNote, in.PrimaryCategoryID, in.IsFeatured); err != nil {
+			in.SourceOriginNote, in.LicenseNote, in.PrimaryCategoryID, in.IsFeatured,
+			in.OriginalAuthor, in.UpstreamRepoURL, in.UpstreamSPDX); err != nil {
 			return fmt.Errorf("update project: %w", err)
 		}
 
@@ -114,8 +122,9 @@ func Update(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, request
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO project_translations
 				  (project_id, locale, title, tagline, description_md, requirements_md,
-				   what_works_md, not_implemented_md, known_issues_md, completion_note_md, is_machine_translated)
-				VALUES ($1,$2,COALESCE(NULLIF($3,''),'untitled'),$4,$5,$6,$7,$8,$9,$10,$11)
+				   what_works_md, not_implemented_md, known_issues_md, completion_note_md,
+				   curation_note, is_machine_translated)
+				VALUES ($1,$2,COALESCE(NULLIF($3,''),'untitled'),$4,$5,$6,$7,$8,$9,$10,$11,$12)
 				ON CONFLICT (project_id, locale) DO UPDATE SET
 				  title = COALESCE(NULLIF(EXCLUDED.title,''), project_translations.title),
 				  tagline = COALESCE(EXCLUDED.tagline, project_translations.tagline),
@@ -125,10 +134,12 @@ func Update(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, request
 				  not_implemented_md = COALESCE(EXCLUDED.not_implemented_md, project_translations.not_implemented_md),
 				  known_issues_md = COALESCE(EXCLUDED.known_issues_md, project_translations.known_issues_md),
 				  completion_note_md = COALESCE(EXCLUDED.completion_note_md, project_translations.completion_note_md),
+				  curation_note = COALESCE(EXCLUDED.curation_note, project_translations.curation_note),
 				  is_machine_translated = EXCLUDED.is_machine_translated,
 				  updated_at = now()`,
 				projectID, tr.Locale, tr.Title, tr.Tagline, tr.DescriptionMD, tr.RequirementsMD,
-				tr.WhatWorksMD, tr.NotImplementedMD, tr.KnownIssuesMD, tr.CompletionNoteMD, mt); err != nil {
+				tr.WhatWorksMD, tr.NotImplementedMD, tr.KnownIssuesMD, tr.CompletionNoteMD,
+				tr.CurationNote, mt); err != nil {
 				return fmt.Errorf("upsert translation: %w", err)
 			}
 		}
@@ -149,6 +160,14 @@ type ReleaseInput struct {
 	NotesMD       string            `json:"notes_md"`
 	KnownIssuesMD string            `json:"known_issues_md"`
 	InstallMD     string            `json:"install_md"`
+	// 上游基线与再分发（第三方整理项目用；原创项目全部留空即可）
+	UpstreamVersion     string `json:"upstream_version"`
+	UpstreamCommitSha   string `json:"upstream_commit_sha"`
+	UpstreamSPDX        string `json:"upstream_spdx"`
+	RedistributionStatus string `json:"redistribution_status"`
+	RedistributionBasis string `json:"redistribution_basis"`
+	ThirdPartyNote      string `json:"third_party_note"`
+	ModificationNote    string `json:"modification_note"`
 }
 
 func (in ReleaseInput) normalized(defaultLocale string) ReleaseInput {
@@ -163,6 +182,11 @@ func (in ReleaseInput) normalized(defaultLocale string) ReleaseInput {
 	}
 	if in.Toolchain == nil {
 		in.Toolchain = map[string]string{}
+	}
+	switch in.RedistributionStatus {
+	case "allowed", "restricted", "prohibited", "unknown":
+	default:
+		in.RedistributionStatus = "unknown"
 	}
 	return in
 }
@@ -183,11 +207,16 @@ func CreateRelease(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, 
 		}
 		err := tx.QueryRow(ctx, `
 			INSERT INTO releases (project_id, version, build_number, channel, toolchain,
-			                      min_os_version, build_status, runtime_status, declared_at)
-			VALUES ($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),$7,$8,now())
+			                      min_os_version, build_status, runtime_status, declared_at,
+			                      upstream_version, upstream_commit_sha, upstream_spdx,
+			                      redistribution_status, redistribution_basis, third_party_note)
+			VALUES ($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),$7,$8,now(),
+			        NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),$12,NULLIF($13,''),NULLIF($14,''))
 			RETURNING id`,
 			projectID, in.Version, in.BuildNumber, in.Channel, in.Toolchain,
-			in.MinOSVersion, in.BuildStatus, in.RuntimeStatus).Scan(&id)
+			in.MinOSVersion, in.BuildStatus, in.RuntimeStatus,
+			in.UpstreamVersion, in.UpstreamCommitSha, in.UpstreamSPDX,
+			in.RedistributionStatus, in.RedistributionBasis, in.ThirdPartyNote).Scan(&id)
 		if err != nil {
 			if isUnique(err) {
 				return ErrState
@@ -195,9 +224,9 @@ func CreateRelease(ctx context.Context, pool *pgxpool.Pool, adminID, projectID, 
 			return fmt.Errorf("insert release: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO release_translations (release_id, locale, notes_md, known_issues_md, install_md)
-			VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''))`,
-			id, defaultLocale, in.NotesMD, in.KnownIssuesMD, in.InstallMD); err != nil {
+			INSERT INTO release_translations (release_id, locale, notes_md, known_issues_md, install_md, modification_note)
+			VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''))`,
+			id, defaultLocale, in.NotesMD, in.KnownIssuesMD, in.InstallMD, in.ModificationNote); err != nil {
 			return err
 		}
 		for _, slug := range in.TagSlugs {
@@ -239,20 +268,29 @@ func UpdateRelease(ctx context.Context, pool *pgxpool.Pool, adminID, releaseID, 
 			  min_os_version = COALESCE(NULLIF($6,''), min_os_version),
 			  build_status = COALESCE(NULLIF($7,''), build_status),
 			  runtime_status = COALESCE(NULLIF($8,''), runtime_status),
+			  upstream_version = COALESCE(NULLIF($9,''), upstream_version),
+			  upstream_commit_sha = COALESCE(NULLIF($10,''), upstream_commit_sha),
+			  upstream_spdx = COALESCE(NULLIF($11,''), upstream_spdx),
+			  redistribution_status = COALESCE(NULLIF($12,''), redistribution_status),
+			  redistribution_basis = COALESCE(NULLIF($13,''), redistribution_basis),
+			  third_party_note = COALESCE(NULLIF($14,''), third_party_note),
 			  declared_at = now()
 			WHERE id = $1`,
 			releaseID, in.Version, in.BuildNumber, in.Channel, in.Toolchain,
-			in.MinOSVersion, in.BuildStatus, in.RuntimeStatus); err != nil {
+			in.MinOSVersion, in.BuildStatus, in.RuntimeStatus,
+			in.UpstreamVersion, in.UpstreamCommitSha, in.UpstreamSPDX,
+			in.RedistributionStatus, in.RedistributionBasis, in.ThirdPartyNote); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO release_translations (release_id, locale, notes_md, known_issues_md, install_md)
-			VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''))
+			INSERT INTO release_translations (release_id, locale, notes_md, known_issues_md, install_md, modification_note)
+			VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''))
 			ON CONFLICT (release_id, locale) DO UPDATE SET
 			  notes_md = EXCLUDED.notes_md,
 			  known_issues_md = COALESCE(EXCLUDED.known_issues_md, release_translations.known_issues_md),
-			  install_md = COALESCE(EXCLUDED.install_md, release_translations.install_md)`,
-			releaseID, defaultLocale, in.NotesMD, in.KnownIssuesMD, in.InstallMD); err != nil {
+			  install_md = COALESCE(EXCLUDED.install_md, release_translations.install_md),
+			  modification_note = COALESCE(EXCLUDED.modification_note, release_translations.modification_note)`,
+			releaseID, defaultLocale, in.NotesMD, in.KnownIssuesMD, in.InstallMD, in.ModificationNote); err != nil {
 			return err
 		}
 		if in.TagSlugs != nil {

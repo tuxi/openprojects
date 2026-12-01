@@ -274,6 +274,44 @@ export function ProjectDetailView({
               {project.license_note ? <p>依赖说明：{project.license_note}</p> : null}
             </div>
           </section>
+
+          {project.original_author ||
+          project.upstream_repo_url ||
+          project.upstream_spdx ||
+          project.curation_note ? (
+            <section className="border border-ink-200 bg-white">
+              <SectionTitle boxed>{d.originTitle}</SectionTitle>
+              <div className="flex flex-col gap-1.5 px-3 py-2.5 text-[10.5px] leading-4 text-ink-600">
+                {project.original_author ? (
+                  <Row k={d.originalAuthor} v={project.original_author} />
+                ) : null}
+                {project.upstream_repo_url ? (
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="shrink-0 text-ink-400">{d.upstreamProject}</span>
+                    <a
+                      href={project.upstream_repo_url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="mono truncate text-right text-ink-700 underline hover:text-ink-900"
+                    >
+                      {project.upstream_repo_url}
+                    </a>
+                  </div>
+                ) : null}
+                {project.upstream_spdx ? (
+                  <Row k={d.originalLicense} v={project.upstream_spdx} mono />
+                ) : project.upstream_repo_url ? (
+                  <Row k={d.originalLicense} v={d.licenseUnknown} />
+                ) : null}
+                {project.curation_note ? (
+                  <p className="border-t border-ink-100 pt-1.5">
+                    <span className="text-ink-400">{d.curatedBy}：</span>
+                    <span className="whitespace-pre-wrap">{project.curation_note}</span>
+                  </p>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
         </aside>
       </div>
     </article>
@@ -426,6 +464,32 @@ function ReleaseRow({
           <div className="text-[11.5px] leading-5 text-accent-600">
             <span className="text-[10px] uppercase tracking-[0.12em]">{t.knownIssues}</span>
             <p className="mt-0.5 whitespace-pre-wrap text-ink-600">{r.known_issues_md}</p>
+          </div>
+        ) : null}
+
+        {r.upstream_version || r.upstream_commit_sha || r.upstream_spdx || r.modification_note ? (
+          <div className="border-t border-ink-200 pt-2 text-[11px] leading-5 text-ink-600">
+            <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{d.originTitle}</span>
+            <div className="mt-0.5 flex flex-col gap-0.5">
+              {r.upstream_version ? <Row k={d.upstreamVersion} v={r.upstream_version} mono /> : null}
+              {r.upstream_commit_sha ? <Row k="commit" v={r.upstream_commit_sha} mono /> : null}
+              {r.upstream_spdx ? <Row k={d.originalLicense} v={r.upstream_spdx} mono /> : null}
+              {r.redistribution_status ? (
+                <Row k={d.redistributionLabel} v={d.redistribution[r.redistribution_status] ?? r.redistribution_status} />
+              ) : null}
+            </div>
+            {r.modification_note ? (
+              <p className="mt-1 whitespace-pre-wrap">
+                <span className="text-ink-400">{d.curatedBy}：</span>
+                {r.modification_note}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {r.third_party_note ? (
+          <div className="border-t border-ink-200 pt-2 text-[11px] leading-5 text-ink-600">
+            <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{d.thirdPartyNote}</span>
+            <p className="mt-0.5 whitespace-pre-wrap">{r.third_party_note}</p>
           </div>
         ) : null}
       </div>

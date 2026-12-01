@@ -75,6 +75,16 @@ export type Dict = {
     truth2: string;
     openLink: string;
     about: string;
+    originTitle: string;
+    originalAuthor: string;
+    upstreamProject: string;
+    originalLicense: string;
+    upstreamVersion: string;
+    curatedBy: string;
+    licenseUnknown: string;
+    redistributionLabel: string;
+    redistribution: Record<string, string>;
+    thirdPartyNote: string;
     delivery: Record<string, string>;
     scope: Record<string, string>;
     priceLogin: string;
@@ -163,6 +173,21 @@ export const dict: Record<string, Dict> = {
       truth2: "验证等级由记录派生，平台不提供人工「设为已验证」。",
       openLink: "打开链接",
       about: "项目说明",
+      originTitle: "项目来源与贡献",
+      originalAuthor: "原始作者",
+      upstreamProject: "原始项目",
+      originalLicense: "原始许可证",
+      upstreamVersion: "上游版本",
+      curatedBy: "平台整理",
+      licenseUnknown: "未知（如实标注）",
+      redistributionLabel: "再分发",
+      redistribution: {
+        allowed: "允许再分发",
+        restricted: "有条件再分发",
+        prohibited: "禁止再分发",
+        unknown: "再分发未确认",
+      },
+      thirdPartyNote: "第三方资源说明",
       delivery: {
         source: "源码",
         binary: "编译产物",
@@ -259,6 +284,21 @@ export const dict: Record<string, Dict> = {
       truth2: "Verification levels are derived from records; there is no manual override.",
       openLink: "Open link",
       about: "About",
+      originTitle: "Origin & contributions",
+      originalAuthor: "Original author",
+      upstreamProject: "Original project",
+      originalLicense: "Original license",
+      upstreamVersion: "Upstream version",
+      curatedBy: "Platform curation",
+      licenseUnknown: "Unknown (stated as-is)",
+      redistributionLabel: "Redistribution",
+      redistribution: {
+        allowed: "Redistribution allowed",
+        restricted: "Conditional redistribution",
+        prohibited: "Redistribution prohibited",
+        unknown: "Redistribution unconfirmed",
+      },
+      thirdPartyNote: "Third-party resources",
       delivery: {
         source: "Source code",
         binary: "Build",

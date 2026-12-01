@@ -31,6 +31,12 @@ func Apply(ctx context.Context, tx pgx.Tx, projectID string) (bool, error) {
 		  license_note        = CASE WHEN d.license_note IS NULL THEN p.license_note
 		                             ELSE NULLIF(d.license_note, '') END,
 		  is_featured         = COALESCE(d.is_featured, p.is_featured),
+		  original_author     = CASE WHEN d.original_author IS NULL THEN p.original_author
+		                             ELSE NULLIF(d.original_author, '') END,
+		  upstream_repo_url   = CASE WHEN d.upstream_repo_url IS NULL THEN p.upstream_repo_url
+		                             ELSE NULLIF(d.upstream_repo_url, '') END,
+		  upstream_spdx       = CASE WHEN d.upstream_spdx IS NULL THEN p.upstream_spdx
+		                             ELSE NULLIF(d.upstream_spdx, '') END,
 		  updated_at          = now()
 		FROM project_drafts d
 		WHERE p.id = d.project_id AND p.id = $1`, projectID); err != nil {
@@ -66,10 +72,10 @@ func Apply(ctx context.Context, tx pgx.Tx, projectID string) (bool, error) {
 		INSERT INTO project_translations
 		  (project_id, locale, title, tagline, description_md, requirements_md,
 		   what_works_md, not_implemented_md, known_issues_md, completion_note_md,
-		   is_machine_translated, updated_at)
+		   curation_note, is_machine_translated, updated_at)
 		SELECT d.project_id, d.locale, COALESCE(d.title, p.slug), d.tagline, d.description_md,
 		       d.requirements_md, d.what_works_md, d.not_implemented_md, d.known_issues_md,
-		       d.completion_note_md, COALESCE(d.is_machine_translated, false), now()
+		       d.completion_note_md, d.curation_note, COALESCE(d.is_machine_translated, false), now()
 		FROM project_draft_translations d
 		JOIN projects p ON p.id = d.project_id
 		WHERE d.project_id = $1
@@ -82,6 +88,7 @@ func Apply(ctx context.Context, tx pgx.Tx, projectID string) (bool, error) {
 		  not_implemented_md = COALESCE(EXCLUDED.not_implemented_md, project_translations.not_implemented_md),
 		  known_issues_md = COALESCE(EXCLUDED.known_issues_md, project_translations.known_issues_md),
 		  completion_note_md = COALESCE(EXCLUDED.completion_note_md, project_translations.completion_note_md),
+		  curation_note = COALESCE(EXCLUDED.curation_note, project_translations.curation_note),
 		  is_machine_translated = COALESCE(EXCLUDED.is_machine_translated, project_translations.is_machine_translated),
 		  updated_at = now()`, projectID); err != nil {
 		return false, err

@@ -29,12 +29,16 @@ func updateDraft(ctx context.Context, tx pgx.Tx, adminID, projectID string, in P
 		  source_origin_note  = CASE WHEN $7::text IS NULL THEN source_origin_note ELSE $7 END,
 		  license_note        = CASE WHEN $8::text IS NULL THEN license_note ELSE $8 END,
 		  is_featured         = COALESCE($9, is_featured),
+		  original_author     = CASE WHEN $12::text IS NULL THEN original_author ELSE $12 END,
+		  upstream_repo_url   = CASE WHEN $13::text IS NULL THEN upstream_repo_url ELSE $13 END,
+		  upstream_spdx       = CASE WHEN $14::text IS NULL THEN upstream_spdx ELSE $14 END,
 		  forms_touched       = forms_touched OR $10,
 		  tags_touched        = tags_touched OR $11
 		WHERE project_id = $1`,
 		projectID, in.PrimaryCategoryID, in.Maturity, in.MaintenanceStatus, in.DevelopmentMethod,
 		in.SourceOrigin, in.SourceOriginNote, in.LicenseNote, in.IsFeatured,
-		in.Forms != nil, in.TagSlugs != nil); err != nil {
+		in.Forms != nil, in.TagSlugs != nil,
+		in.OriginalAuthor, in.UpstreamRepoURL, in.UpstreamSPDX); err != nil {
 		return err
 	}
 
@@ -73,8 +77,8 @@ func updateDraft(ctx context.Context, tx pgx.Tx, adminID, projectID string, in P
 			INSERT INTO project_draft_translations
 			  (project_id, locale, title, tagline, description_md, requirements_md,
 			   what_works_md, not_implemented_md, known_issues_md, completion_note_md,
-			   is_machine_translated)
-			VALUES ($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8,$9,$10,$11)
+			   curation_note, is_machine_translated)
+			VALUES ($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8,$9,$10,$11,$12)
 			ON CONFLICT (project_id, locale) DO UPDATE SET
 			  title = COALESCE(EXCLUDED.title, project_draft_translations.title),
 			  tagline = COALESCE(EXCLUDED.tagline, project_draft_translations.tagline),
@@ -84,10 +88,11 @@ func updateDraft(ctx context.Context, tx pgx.Tx, adminID, projectID string, in P
 			  not_implemented_md = COALESCE(EXCLUDED.not_implemented_md, project_draft_translations.not_implemented_md),
 			  known_issues_md = COALESCE(EXCLUDED.known_issues_md, project_draft_translations.known_issues_md),
 			  completion_note_md = COALESCE(EXCLUDED.completion_note_md, project_draft_translations.completion_note_md),
+			  curation_note = COALESCE(EXCLUDED.curation_note, project_draft_translations.curation_note),
 			  is_machine_translated = COALESCE(EXCLUDED.is_machine_translated, project_draft_translations.is_machine_translated)`,
 			projectID, tr.Locale, tr.Title, tr.Tagline, tr.DescriptionMD, tr.RequirementsMD,
 			tr.WhatWorksMD, tr.NotImplementedMD, tr.KnownIssuesMD, tr.CompletionNoteMD,
-			tr.IsMachineTranslated); err != nil {
+			tr.CurationNote, tr.IsMachineTranslated); err != nil {
 			return err
 		}
 	}
@@ -109,12 +114,15 @@ func overlayDraft(ctx context.Context, pool *pgxpool.Pool, d *ProjectDetail) err
 	d.DraftUpdatedAt = &updatedAt
 
 	var cat, maturity, maintenance, dev, origin, sourceNote, licenseNote *string
+	var origAuthor, upstreamURL, upstreamSPDX *string
 	var featured *bool
 	if err := pool.QueryRow(ctx, `
 		SELECT primary_category_id::text, maturity, maintenance_status, development_method,
-		       source_origin, source_origin_note, license_note, is_featured
+		       source_origin, source_origin_note, license_note, is_featured,
+		       original_author, upstream_repo_url, upstream_spdx
 		FROM project_drafts WHERE project_id=$1`, d.ID,
-	).Scan(&cat, &maturity, &maintenance, &dev, &origin, &sourceNote, &licenseNote, &featured); err != nil {
+	).Scan(&cat, &maturity, &maintenance, &dev, &origin, &sourceNote, &licenseNote, &featured,
+		&origAuthor, &upstreamURL, &upstreamSPDX); err != nil {
 		return err
 	}
 	if cat != nil {
@@ -141,6 +149,15 @@ func overlayDraft(ctx context.Context, pool *pgxpool.Pool, d *ProjectDetail) err
 	if featured != nil {
 		d.IsFeatured = *featured
 	}
+	if origAuthor != nil {
+		d.OriginalAuthor = origAuthor
+	}
+	if upstreamURL != nil {
+		d.UpstreamRepoURL = upstreamURL
+	}
+	if upstreamSPDX != nil {
+		d.UpstreamSPDX = upstreamSPDX
+	}
 
 	if d.Forms, err = stringList(ctx, pool,
 		`SELECT form FROM project_draft_forms WHERE project_id=$1 ORDER BY form`, d.ID); err != nil {
@@ -154,7 +171,8 @@ func overlayDraft(ctx context.Context, pool *pgxpool.Pool, d *ProjectDetail) err
 
 	rows, err := pool.Query(ctx, `
 		SELECT locale, title, tagline, description_md, requirements_md, what_works_md,
-		       not_implemented_md, known_issues_md, completion_note_md, is_machine_translated
+		       not_implemented_md, known_issues_md, completion_note_md, curation_note,
+		       is_machine_translated
 		FROM project_draft_translations WHERE project_id=$1`, d.ID)
 	if err != nil {
 		return err
@@ -162,9 +180,9 @@ func overlayDraft(ctx context.Context, pool *pgxpool.Pool, d *ProjectDetail) err
 	defer rows.Close()
 	for rows.Next() {
 		var locale string
-		var title, tagline, desc, req, works, notImpl, issues, completion *string
+		var title, tagline, desc, req, works, notImpl, issues, completion, curation *string
 		var mt *bool
-		if err := rows.Scan(&locale, &title, &tagline, &desc, &req, &works, &notImpl, &issues, &completion, &mt); err != nil {
+		if err := rows.Scan(&locale, &title, &tagline, &desc, &req, &works, &notImpl, &issues, &completion, &curation, &mt); err != nil {
 			return err
 		}
 		idx := -1
@@ -202,6 +220,9 @@ func overlayDraft(ctx context.Context, pool *pgxpool.Pool, d *ProjectDetail) err
 		}
 		if completion != nil {
 			tr.CompletionNoteMD = completion
+		}
+		if curation != nil {
+			tr.CurationNote = curation
 		}
 		if mt != nil {
 			tr.MachineTranslated = *mt

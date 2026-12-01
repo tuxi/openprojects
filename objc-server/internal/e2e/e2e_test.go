@@ -27,6 +27,7 @@ import (
 	"github.com/tuxi/openprojects/objc-server/internal/library"
 	"github.com/tuxi/openprojects/objc-server/internal/migration"
 	"github.com/tuxi/openprojects/objc-server/internal/platform/db"
+	"github.com/tuxi/openprojects/objc-server/internal/publishcheck"
 	"github.com/tuxi/openprojects/objc-server/internal/storage"
 	"github.com/tuxi/openprojects/objc-server/migrations"
 )
@@ -1159,3 +1160,154 @@ func TestNonFreeOffersCannotBeGranted(t *testing.T) {
 		t.Fatalf("no entitlement should be created, got %d", n)
 	}
 }
+
+// ---------- PS-117 / PS-406：第三方整理的结构化来源与再分发授权红线 ----------
+
+func hasViolation(t *testing.T, res publishcheck.Result, code string) bool {
+	t.Helper()
+	for _, v := range res.Violations {
+		if v.Code == code && v.Severity == "block" {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCuratedOriginAndRedistributionRules(t *testing.T) {
+	reset(t)
+	adminID := seedAdmin(t)
+	ctx := context.Background()
+	p := seedDraftProject(t, "curated-oss", "cli")
+
+	// 开源衍生：先补真实性要素，但缺结构化上游来源
+	mustExec(t, `UPDATE projects SET maturity='usable', maintenance_status='active',
+	             development_method='handwritten', source_origin='open_source_derivative',
+	             source_origin_note='curated from upstream' WHERE id=$1`, p)
+	mustExec(t, `UPDATE project_translations SET
+	             description_md='a curated cli', what_works_md='works', known_issues_md='none'
+	             WHERE project_id=$1`, p)
+	mustExec(t, `INSERT INTO media (project_id,kind,purpose,storage_key,mime,bytes,sha256)
+	             VALUES ($1,'image','technical','media/x','image/png',10,repeat('f',64))`, p)
+
+	res, err := publishcheck.Check(ctx, pool, p)
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if !hasViolation(t, res, "PS-117") {
+		t.Fatalf("open_source_derivative without upstream_repo_url must violate PS-117: %+v", res.Violations)
+	}
+
+	// 补齐结构化来源：PS-117 解除（SPDX 已知，无警告）
+	mustExec(t, `UPDATE projects SET
+	             original_author='Original Author',
+	             upstream_repo_url='https://github.com/example/curated-cli',
+	             upstream_spdx='MIT' WHERE id=$1`, p)
+
+	r := seedRelease(t, p, "1.0.0", false, "macos", "swift")
+	mustExec(t, `UPDATE releases SET upstream_version='v2.3.1', upstream_commit_sha=repeat('a',40),
+	             redistribution_status='unknown' WHERE id=$1`, r)
+	mustExec(t, `INSERT INTO release_translations (release_id, locale, notes_md, modification_note)
+	             VALUES ($1,'zh-Hans','整理版。','64 位指针宽度修复。')`, r)
+	a := seedArtifact(t, r, "source", "curated.tar.gz")
+	offer := seedOffer(t, p, "free", "source", "login", "include_future", &ossLic)
+	mapArtifacts(t, offer, a)
+
+	res, err = publishcheck.Check(ctx, pool, p)
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	// redistribution_status=unknown 的版本不得挂 source Offer（PS-406）
+	if !hasViolation(t, res, "PS-406") {
+		t.Fatalf("unknown redistribution with source offer must violate PS-406: %+v", res.Violations)
+	}
+
+	// prohibited 同样阻断；restricted 缺授权依据阻断
+	mustExec(t, `UPDATE releases SET redistribution_status='prohibited' WHERE id=$1`, r)
+	if res, err = publishcheck.Check(ctx, pool, p); err != nil || !hasViolation(t, res, "PS-406") {
+		t.Fatalf("prohibited must block, err=%v violations=%+v", err, res.Violations)
+	}
+	mustExec(t, `UPDATE releases SET redistribution_status='restricted' WHERE id=$1`, r)
+	if res, err = publishcheck.Check(ctx, pool, p); err != nil || !hasViolation(t, res, "PS-406") {
+		t.Fatalf("restricted without basis must block, err=%v violations=%+v", err, res.Violations)
+	}
+	mustExec(t, `UPDATE releases SET redistribution_status='restricted',
+	             redistribution_basis='MIT license of upstream' WHERE id=$1`, r)
+
+	// 全部合规后：版本先发布（seal），项目发布成功
+	if err := admin.PublishRelease(ctx, pool, adminID, r, "req"); err != nil {
+		t.Fatalf("publish release: %v", err)
+	}
+	if _, check, err := admin.Publish(ctx, pool, adminID, p, "req"); err != nil {
+		t.Fatalf("publish should pass with redistribution allowed: err=%v violations=%+v", err, check.Violations)
+	}
+
+	// repository 外链 Offer 不受再分发状态限制：停用源码 Offer 后，PS-406 不得出现
+	mustExec(t, `UPDATE releases SET redistribution_status='prohibited' WHERE id=$1`, r)
+	mustExec(t, `UPDATE offers SET is_active=false WHERE project_id=$1 AND code='free'`, p)
+	seedExternalOffer(t, p, "upstream", "repository", "https://github.com/example/curated-cli")
+	if res, err = publishcheck.Check(ctx, pool, p); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	for _, v := range res.Violations {
+		if v.Code == "PS-406" {
+			t.Fatalf("repository offer must not be affected by redistribution status: %+v", res.Violations)
+		}
+	}
+}
+
+// 草稿覆盖层必须携带结构化来源字段：已发布项目编辑 original_author 等，
+// 发布（应用草稿）后公开表更新，且不丢失既有值。
+func TestDraftOverlayCarriesOriginFields(t *testing.T) {
+	reset(t)
+	adminID := seedAdmin(t)
+	ctx := context.Background()
+	p := seedProject(t, "origin-overlay", "cli")
+	mustExec(t, `UPDATE projects SET source_origin='open_source_derivative',
+	             maturity='usable', maintenance_status='active',
+	             source_origin_note='curated from upstream' WHERE id=$1`, p)
+	mustExec(t, `INSERT INTO project_translations (project_id, locale, title,
+	             description_md, what_works_md, known_issues_md)
+	             VALUES ($1,'zh-Hans','Origin Overlay','desc','works','none')`, p)
+	mustExec(t, `INSERT INTO media (project_id,kind,purpose,storage_key,mime,bytes,sha256)
+	             VALUES ($1,'image','technical','media/x','image/png',10,repeat('f',64))`, p)
+
+	err := admin.Update(ctx, pool, adminID, p, "req", admin.ProjectPatch{
+		OriginalAuthor:  sptr("Orig Auth"),
+		UpstreamRepoURL: sptr("https://github.com/example/origin-overlay"),
+		UpstreamSPDX:    sptr("BSD-2-Clause"),
+		Translations: []admin.TranslationPatch{
+			{Locale: "zh-Hans", Title: "Origin Overlay", CurationNote: sptr("由平台完成整理")},
+		},
+	})
+	if err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+
+	// 草稿存在时公开表保持旧值
+	var pubAuthor *string
+	_ = pool.QueryRow(ctx, `SELECT original_author FROM projects WHERE id=$1`, p).Scan(&pubAuthor)
+	if pubAuthor != nil {
+		t.Fatal("published row must not change before draft publish")
+	}
+
+	if _, check, err := admin.Publish(ctx, pool, adminID, p, "req"); err != nil {
+		t.Fatalf("publish draft: err=%v violations=%+v", err, check.Violations)
+	}
+	var author, url, spdx string
+	if err := pool.QueryRow(ctx,
+		`SELECT original_author, upstream_repo_url, upstream_spdx FROM projects WHERE id=$1`, p,
+	).Scan(&author, &url, &spdx); err != nil {
+		t.Fatalf("read origin: %v", err)
+	}
+	if author != "Orig Auth" || url != "https://github.com/example/origin-overlay" || spdx != "BSD-2-Clause" {
+		t.Fatalf("origin fields not applied: %q %q %q", author, url, spdx)
+	}
+	var curation *string
+	if err := pool.QueryRow(ctx,
+		`SELECT curation_note FROM project_translations WHERE project_id=$1 AND locale='zh-Hans'`, p,
+	).Scan(&curation); err != nil || curation == nil || *curation != "由平台完成整理" {
+		t.Fatalf("curation_note not applied: err=%v v=%v", err, curation)
+	}
+}
+
+func sptr(v string) *string { return &v }

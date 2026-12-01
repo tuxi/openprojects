@@ -23,6 +23,9 @@ type ProjectDetail struct {
 	SourceOrigin      string            `json:"source_origin"`
 	SourceOriginNote  *string           `json:"source_origin_note"`
 	LicenseNote       *string           `json:"license_note"`
+	OriginalAuthor    *string           `json:"original_author"`
+	UpstreamRepoURL   *string           `json:"upstream_repo_url"`
+	UpstreamSPDX      *string           `json:"upstream_spdx"`
 	DownloadBlocked   bool              `json:"download_blocked"`
 	BlockedReason     *string           `json:"download_blocked_reason"`
 	IsFeatured        bool              `json:"is_featured"`
@@ -44,6 +47,7 @@ type TranslationView struct {
 	NotImplementedMD  *string `json:"not_implemented_md"`
 	KnownIssuesMD     *string `json:"known_issues_md"`
 	CompletionNoteMD  *string `json:"completion_note_md"`
+	CurationNote      *string `json:"curation_note"`
 	MachineTranslated bool    `json:"is_machine_translated"`
 }
 
@@ -52,12 +56,14 @@ func Detail(ctx context.Context, pool *pgxpool.Pool, projectID string) (*Project
 	err := pool.QueryRow(ctx, `
 		SELECT id, slug, status, sales_status, default_locale, primary_category_id::text,
 		       maturity, maintenance_status, development_method, source_origin,
-		       source_origin_note, license_note, download_blocked, download_blocked_reason,
+		       source_origin_note, license_note, original_author, upstream_repo_url,
+		       upstream_spdx, download_blocked, download_blocked_reason,
 		       is_featured, updated_at
 		FROM projects WHERE id=$1 AND deleted_at IS NULL`, projectID,
 	).Scan(&d.ID, &d.Slug, &d.Status, &d.SalesStatus, &d.DefaultLocale, &d.PrimaryCategoryID,
 		&d.Maturity, &d.MaintenanceStatus, &d.DevelopmentMethod, &d.SourceOrigin,
-		&d.SourceOriginNote, &d.LicenseNote, &d.DownloadBlocked, &d.BlockedReason,
+		&d.SourceOriginNote, &d.LicenseNote, &d.OriginalAuthor, &d.UpstreamRepoURL,
+		&d.UpstreamSPDX, &d.DownloadBlocked, &d.BlockedReason,
 		&d.IsFeatured, &d.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -77,7 +83,8 @@ func Detail(ctx context.Context, pool *pgxpool.Pool, projectID string) (*Project
 
 	rows, err := pool.Query(ctx, `
 		SELECT locale, title, tagline, description_md, requirements_md, what_works_md,
-		       not_implemented_md, known_issues_md, completion_note_md, is_machine_translated
+		       not_implemented_md, known_issues_md, completion_note_md, curation_note,
+		       is_machine_translated
 		FROM project_translations WHERE project_id=$1 ORDER BY locale`, projectID)
 	if err != nil {
 		return nil, err
@@ -87,7 +94,7 @@ func Detail(ctx context.Context, pool *pgxpool.Pool, projectID string) (*Project
 		var t TranslationView
 		if err := rows.Scan(&t.Locale, &t.Title, &t.Tagline, &t.DescriptionMD, &t.RequirementsMD,
 			&t.WhatWorksMD, &t.NotImplementedMD, &t.KnownIssuesMD, &t.CompletionNoteMD,
-			&t.MachineTranslated); err != nil {
+			&t.CurationNote, &t.MachineTranslated); err != nil {
 			return nil, err
 		}
 		d.Translations = append(d.Translations, t)
@@ -122,25 +129,32 @@ type ArtifactView struct {
 }
 
 type ReleaseView struct {
-	ID             string            `json:"id"`
-	Version        string            `json:"version"`
-	BuildNumber    *string           `json:"build_number"`
-	Channel        string            `json:"channel"`
-	Status         string            `json:"status"`
-	DownloadStatus string            `json:"download_status"`
-	BuildStatus    string            `json:"build_status"`
-	RuntimeStatus  string            `json:"runtime_status"`
-	Toolchain      map[string]string `json:"toolchain"`
-	MinOSVersion   *string           `json:"min_os_version"`
-	Sealed         bool              `json:"sealed"`
-	ArtifactCount  int               `json:"artifact_count"`
-	BytesTotal     int64             `json:"bytes_total"`
-	NotesMD        string            `json:"notes_md"`
-	KnownIssuesMD  *string           `json:"known_issues_md"`
-	InstallMD      *string           `json:"install_md"`
-	TagSlugs       []string          `json:"tag_slugs"`
-	Artifacts      []ArtifactView    `json:"artifacts"`
-	ReleasedAt     *string           `json:"released_at"`
+	ID                   string            `json:"id"`
+	Version              string            `json:"version"`
+	BuildNumber          *string           `json:"build_number"`
+	Channel              string            `json:"channel"`
+	Status               string            `json:"status"`
+	DownloadStatus       string            `json:"download_status"`
+	BuildStatus          string            `json:"build_status"`
+	RuntimeStatus        string            `json:"runtime_status"`
+	Toolchain            map[string]string `json:"toolchain"`
+	MinOSVersion         *string           `json:"min_os_version"`
+	Sealed               bool              `json:"sealed"`
+	ArtifactCount        int               `json:"artifact_count"`
+	BytesTotal           int64             `json:"bytes_total"`
+	NotesMD              string            `json:"notes_md"`
+	KnownIssuesMD        *string           `json:"known_issues_md"`
+	InstallMD            *string           `json:"install_md"`
+	UpstreamVersion      *string           `json:"upstream_version"`
+	UpstreamCommitSha    *string           `json:"upstream_commit_sha"`
+	UpstreamSPDX         *string           `json:"upstream_spdx"`
+	RedistributionStatus string            `json:"redistribution_status"`
+	RedistributionBasis  *string           `json:"redistribution_basis"`
+	ThirdPartyNote       *string           `json:"third_party_note"`
+	ModificationNote     *string           `json:"modification_note"`
+	TagSlugs             []string          `json:"tag_slugs"`
+	Artifacts            []ArtifactView    `json:"artifacts"`
+	ReleasedAt           *string           `json:"released_at"`
 }
 
 func Releases(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]ReleaseView, error) {
@@ -149,6 +163,9 @@ func Releases(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]Rele
 		       r.build_status, r.runtime_status, r.toolchain, r.min_os_version, r.sealed,
 		       r.artifact_count, r.bytes_total,
 		       COALESCE(rt.notes_md,''), rt.known_issues_md, rt.install_md,
+		       r.upstream_version, r.upstream_commit_sha, r.upstream_spdx,
+		       r.redistribution_status, r.redistribution_basis, r.third_party_note,
+		       rt.modification_note,
 		       to_char(r.released_at, 'YYYY-MM-DD"T"HH24:MI:SSOF')
 		FROM releases r
 		LEFT JOIN release_translations rt
@@ -166,7 +183,9 @@ func Releases(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]Rele
 		if err := rows.Scan(&r.ID, &r.Version, &r.BuildNumber, &r.Channel, &r.Status, &r.DownloadStatus,
 			&r.BuildStatus, &r.RuntimeStatus, &r.Toolchain, &r.MinOSVersion, &r.Sealed,
 			&r.ArtifactCount, &r.BytesTotal, &r.NotesMD, &r.KnownIssuesMD, &r.InstallMD,
-			&r.ReleasedAt); err != nil {
+			&r.UpstreamVersion, &r.UpstreamCommitSha, &r.UpstreamSPDX,
+			&r.RedistributionStatus, &r.RedistributionBasis, &r.ThirdPartyNote,
+			&r.ModificationNote, &r.ReleasedAt); err != nil {
 			return nil, err
 		}
 		r.TagSlugs = []string{}
