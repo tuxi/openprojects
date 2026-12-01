@@ -1,0 +1,25 @@
+node_modules/
+dist/
+target/
+.env
+.env.*
+!.env.example
+
+.workbuddy/
+
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+
+# Go
+objc-server/server
+*.test
+
+# OS
+.DS_Store
+*.log
+
+# TS build info
+*.tsbuildinfo

@@ -1,0 +1,75 @@
+name: openprojects
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-objc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-objc}
+      POSTGRES_DB: ${POSTGRES_DB:-objc}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-objc} -d ${POSTGRES_DB:-objc}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    # 某些网络环境下 minio/minio 无法直接拉取，可覆盖为 bitnamilegacy/minio:latest
+    image: ${MINIO_IMAGE:-minio/minio:latest}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  server:
+    build:
+      context: ../objc-server
+    environment:
+      OBJC_ADDR: ":8080"
+      OBJC_DATABASE_URL: postgres://${POSTGRES_USER:-objc}:${POSTGRES_PASSWORD:-objc}@postgres:5432/${POSTGRES_DB:-objc}?sslmode=disable
+      OBJC_SESSION_SECRET: ${OBJC_SESSION_SECRET:-dev-only-change-me}
+      OBJC_DEFAULT_LOCALE: ${OBJC_DEFAULT_LOCALE:-zh-Hans}
+      OBJC_ADMIN_EMAIL: ${OBJC_ADMIN_EMAIL:-admin@objc.local}
+      OBJC_ADMIN_PASSWORD: ${OBJC_ADMIN_PASSWORD:-admin12345}
+      OBJC_S3_ENDPOINT: minio:9000
+      OBJC_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      OBJC_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      OBJC_S3_BUCKET: ${OBJC_S3_BUCKET:-objc}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    ports:
+      - "8080:8080"
+
+  web:
+    build:
+      context: ../objc-web
+    environment:
+      OBJC_API_BASE: http://server:8080
+    depends_on:
+      - server
+    ports:
+      - "3000:3000"
+
+  admin:
+    build:
+      context: ../objc-admin
+    depends_on:
+      - server
+    ports:
+      - "8081:80"
+
+volumes:
+  pgdata:
+  miniodata:

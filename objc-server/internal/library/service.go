@@ -1,0 +1,349 @@
+// Package library 实现领取、Library 与签名下载。
+package library
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tuxi/openprojects/objc-server/internal/platform/db"
+)
+
+var (
+	ErrOfferUnavailable   = errors.New("offer unavailable")
+	ErrProjectClosed      = errors.New("project closed")
+	ErrNotFound           = errors.New("not found")
+	ErrNotAllowed         = errors.New("download not allowed")
+	ErrStorageUnavailable = errors.New("storage unavailable")
+)
+
+const errNotAllowedCode = "DOWNLOAD_NOT_ALLOWED"
+
+type Presigner interface {
+	PresignGet(ctx context.Context, key, versionID, filename string, ttl time.Duration) (string, error)
+}
+
+type LicenseRef struct {
+	ID                    string `json:"id"`
+	Code                  string `json:"code"`
+	Version               string `json:"version"`
+	Name                  string `json:"name"`
+	ResaleAllowed         bool   `json:"resale_allowed"`
+	RedistributionAllowed bool   `json:"redistribution_allowed"`
+	TermsHash             string `json:"terms_hash"`
+	SummaryMD             string `json:"summary_md"`
+}
+
+type Entitlement struct {
+	ID            string      `json:"id"`
+	ProjectID     string      `json:"project_id"`
+	OfferID       string      `json:"offer_id"`
+	ReleaseID     *string     `json:"release_id"`
+	Scope         string      `json:"scope"`
+	Status        string      `json:"status"`
+	Source        string      `json:"source"`
+	GrantedAt     time.Time   `json:"granted_at"`
+	ExpiresAt     *time.Time  `json:"expires_at"`
+	License       *LicenseRef `json:"license"`
+	ArtifactCount int         `json:"artifact_count"`
+}
+
+type ProjectBrief struct {
+	ID                string `json:"id"`
+	Slug              string `json:"slug"`
+	Title             string `json:"title"`
+	MaintenanceStatus string `json:"maintenance_status"`
+	DownloadBlocked   bool   `json:"download_blocked"`
+}
+
+type LibraryItem struct {
+	Entitlement   Entitlement  `json:"entitlement"`
+	Project       ProjectBrief `json:"project"`
+	DownloadState string       `json:"download_state"`
+	Artifacts     []Artifact   `json:"artifacts"`
+}
+
+type Artifact struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Filename string `json:"filename"`
+	Bytes    int64  `json:"bytes"`
+	Sha256   string `json:"sha256"`
+}
+
+type Signed struct {
+	URL       string `json:"url"`
+	ExpiresIn int    `json:"expires_in"`
+	Filename  string `json:"filename"`
+	Sha256    string `json:"sha256"`
+}
+
+// Grant 签发免费权益并快照交付清单。返回 created=false 表示幂等命中。
+func Grant(ctx context.Context, pool *pgxpool.Pool, userID, offerID string, releaseID *string) (*Entitlement, bool, error) {
+	var (
+		ent     Entitlement
+		created bool
+	)
+	err := db.WithTx(ctx, pool, func(tx pgx.Tx) error {
+		var (
+			projectID    string
+			policy       string
+			scope        string
+			active       bool
+			deliveryType string
+			projectState string
+			licenseID    *string
+		)
+		err := tx.QueryRow(ctx, `
+			SELECT o.project_id, o.access_policy, o.grant_scope, o.is_active, o.delivery_type,
+			       p.status, o.license_id::text
+			FROM offers o JOIN projects p ON p.id = o.project_id
+			WHERE o.id = $1`, offerID,
+		).Scan(&projectID, &policy, &scope, &active, &deliveryType, &projectState, &licenseID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if !active || deliveryType == "demo" || deliveryType == "repository" {
+			return ErrOfferUnavailable
+		}
+		if policy != "login" && policy != "public" {
+			// P0 不开放付费领取
+			return ErrOfferUnavailable
+		}
+		if projectState != "published" {
+			return ErrProjectClosed
+		}
+		if scope == "single_release" && releaseID == nil {
+			return ErrOfferUnavailable
+		}
+		if licenseID == nil {
+			// PS-402：可分发 Offer 必须有授权条款（由 0003 约束与发布校验保证）
+			return ErrOfferUnavailable
+		}
+
+		// 幂等：命中已有 active 权益直接返回
+		err = tx.QueryRow(ctx, `
+			SELECT id, release_id::text, status, source, granted_at, expires_at
+			FROM entitlements
+			WHERE user_id = $1 AND offer_id = $2 AND status = 'active'
+			  AND COALESCE(release_id, '00000000-0000-0000-0000-000000000000'::uuid)
+			      = COALESCE($3::uuid, '00000000-0000-0000-0000-000000000000'::uuid)`,
+			userID, offerID, releaseID,
+		).Scan(&ent.ID, &ent.ReleaseID, &ent.Status, &ent.Source, &ent.GrantedAt, &ent.ExpiresAt)
+		if err == nil {
+			ent.ProjectID, ent.OfferID, ent.Scope = projectID, offerID, scope
+			created = false
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+
+		var licenseVersionID string
+		if err := tx.QueryRow(ctx, `
+			SELECT id FROM license_versions WHERE license_id = $1 AND is_current`, licenseID,
+		).Scan(&licenseVersionID); err != nil {
+			return fmt.Errorf("license version: %w", err)
+		}
+
+		err = tx.QueryRow(ctx, `
+			INSERT INTO entitlements (user_id, project_id, offer_id, license_version_id, release_id, scope, source)
+			VALUES ($1, $2, $3, $4, $5, $6, 'free')
+			RETURNING id, status, granted_at`,
+			userID, projectID, offerID, licenseVersionID, releaseID, scope,
+		).Scan(&ent.ID, &ent.Status, &ent.GrantedAt)
+		if err != nil {
+			// 并发领取：唯一索引拦下第二次插入，转为幂等返回既有权益
+			if isUniqueViolation(err) {
+				if e := tx.QueryRow(ctx, `
+					SELECT id, release_id::text, status, source, granted_at, expires_at
+					FROM entitlements
+					WHERE user_id=$1 AND offer_id=$2 AND status='active'
+					  AND COALESCE(release_id, '00000000-0000-0000-0000-000000000000'::uuid)
+					      = COALESCE($3::uuid, '00000000-0000-0000-0000-000000000000'::uuid)`,
+					userID, offerID, releaseID,
+				).Scan(&ent.ID, &ent.ReleaseID, &ent.Status, &ent.Source, &ent.GrantedAt, &ent.ExpiresAt); e == nil {
+					ent.ProjectID, ent.OfferID, ent.Scope = projectID, offerID, scope
+					created = false
+					return nil
+				}
+			}
+			return err
+		}
+		ent.ProjectID, ent.OfferID, ent.Scope, ent.Source = projectID, offerID, scope, "free"
+		ent.ReleaseID = releaseID
+
+		// 交付清单快照：这一刻有权的文件，之后不再变
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO entitlement_artifacts (entitlement_id, artifact_id, release_id)
+			SELECT $1, a.id, a.release_id
+			FROM offer_artifacts oa
+			JOIN artifacts a ON a.id = oa.artifact_id
+			JOIN releases r ON r.id = a.release_id
+			WHERE oa.offer_id = $2
+			  AND r.status = 'published'
+			  AND ($3::uuid IS NULL OR a.release_id = $3::uuid)
+			ON CONFLICT DO NOTHING`, ent.ID, offerID, releaseID)
+		if err != nil {
+			return err
+		}
+		ent.ArtifactCount = int(tag.RowsAffected())
+		created = true
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return &ent, created, nil
+}
+
+func List(ctx context.Context, pool *pgxpool.Pool, userID, locale string) ([]LibraryItem, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT e.id, e.project_id, e.offer_id, e.release_id::text, e.scope, e.status, e.source,
+		       e.granted_at, e.expires_at,
+		       p.id, p.slug, COALESCE(t.title, dt.title, p.slug), p.maintenance_status, p.download_blocked,
+		       (SELECT count(*) FROM entitlement_artifacts ea WHERE ea.entitlement_id = e.id)
+		FROM entitlements e
+		JOIN projects p ON p.id = e.project_id
+		LEFT JOIN project_translations t  ON t.project_id = p.id AND t.locale = $2
+		LEFT JOIN project_translations dt ON dt.project_id = p.id AND dt.locale = p.default_locale
+		WHERE e.user_id = $1 AND e.status IN ('active','expired')
+		ORDER BY e.granted_at DESC`, userID, locale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []LibraryItem{}
+	for rows.Next() {
+		var it LibraryItem
+		if err := rows.Scan(&it.Entitlement.ID, &it.Entitlement.ProjectID, &it.Entitlement.OfferID,
+			&it.Entitlement.ReleaseID, &it.Entitlement.Scope, &it.Entitlement.Status, &it.Entitlement.Source,
+			&it.Entitlement.GrantedAt, &it.Entitlement.ExpiresAt,
+			&it.Project.ID, &it.Project.Slug, &it.Project.Title, &it.Project.MaintenanceStatus, &it.Project.DownloadBlocked,
+			&it.Entitlement.ArtifactCount); err != nil {
+			return nil, err
+		}
+		it.DownloadState = "available"
+		if it.Project.DownloadBlocked {
+			it.DownloadState = "blocked"
+		} else if it.Entitlement.Status != "active" {
+			it.DownloadState = "release_disabled"
+		}
+		it.Artifacts = []Artifact{}
+		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range out {
+		artRows, err := pool.Query(ctx, `
+			SELECT a.id, a.kind, a.filename, a.bytes, a.sha256
+			FROM entitlement_artifacts ea JOIN artifacts a ON a.id = ea.artifact_id
+			WHERE ea.entitlement_id = $1 ORDER BY a.kind, a.filename`, out[i].Entitlement.ID)
+		if err != nil {
+			return nil, err
+		}
+		for artRows.Next() {
+			var a Artifact
+			if err := artRows.Scan(&a.ID, &a.Kind, &a.Filename, &a.Bytes, &a.Sha256); err != nil {
+				artRows.Close()
+				return nil, err
+			}
+			out[i].Artifacts = append(out[i].Artifacts, a)
+		}
+		artRows.Close()
+	}
+	return out, nil
+}
+
+type target struct {
+	entID, projectID, releaseID string
+	expiresAt                   *time.Time
+	blocked                     bool
+	downloadStatus              string
+	filename, storageKey, sha   string
+	versionID                   *string
+}
+
+// loadTarget 只做鉴权查询，不碰存储。存储不可用时也必须先判定「有没有权」。
+func loadTarget(ctx context.Context, pool *pgxpool.Pool, userID, artifactID string) (*target, error) {
+	t := &target{}
+	err := pool.QueryRow(ctx, `
+		SELECT e.id, e.expires_at,
+		       p.id, p.download_blocked,
+		       r.id, r.download_status,
+		       a.filename, a.storage_key, a.sha256, a.storage_version_id
+		FROM entitlement_artifacts ea
+		JOIN entitlements e ON e.id = ea.entitlement_id
+		JOIN artifacts a ON a.id = ea.artifact_id
+		JOIN releases r ON r.id = a.release_id
+		JOIN projects p ON p.id = r.project_id
+		WHERE ea.artifact_id = $1 AND e.user_id = $2 AND e.status = 'active'
+		ORDER BY e.granted_at DESC
+		LIMIT 1`, artifactID, userID,
+	).Scan(&t.entID, &t.expiresAt, &t.projectID, &t.blocked, &t.releaseID, &t.downloadStatus,
+		&t.filename, &t.storageKey, &t.sha, &t.versionID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotAllowed
+		}
+		return nil, err
+	}
+	if t.blocked || t.downloadStatus != "enabled" {
+		return nil, ErrNotAllowed
+	}
+	if t.expiresAt != nil && t.expiresAt.Before(time.Now()) {
+		return nil, ErrNotAllowed
+	}
+	if t.versionID == nil || *t.versionID == "" {
+		// 历史数据没有固定版本：宁可拒绝，也不下到不确定内容（DB-23）
+		return nil, ErrNotAllowed
+	}
+	return t, nil
+}
+
+// CheckAccess 供「存储未配置」等场景复用：鉴权结论与 Sign 完全一致。
+func CheckAccess(ctx context.Context, pool *pgxpool.Pool, userID, artifactID string) error {
+	_, err := loadTarget(ctx, pool, userID, artifactID)
+	return err
+}
+
+// Sign 先鉴权、再签发。存储未配置时返回 ErrStorageUnavailable，而不是跳过鉴权。
+func Sign(ctx context.Context, pool *pgxpool.Pool, ps Presigner, userID, artifactID string, ttl time.Duration) (*Signed, error) {
+	t, err := loadTarget(ctx, pool, userID, artifactID)
+	if err != nil {
+		return nil, err
+	}
+	if ps == nil {
+		return nil, ErrStorageUnavailable
+	}
+	url, err := ps.PresignGet(ctx, t.storageKey, *t.versionID, t.filename, ttl)
+	if err != nil {
+		return nil, err
+	}
+
+	_, _ = pool.Exec(ctx, `
+		INSERT INTO download_requests (entitlement_id, project_id, release_id, artifact_id, user_id, ip_hash, ua_hash, signed_url_ttl)
+		VALUES ($1, $2, $3, $4, $5, '', '', $6)`,
+		t.entID, t.projectID, t.releaseID, artifactID, userID, int(ttl.Seconds()))
+
+	return &Signed{URL: url, ExpiresIn: int(ttl.Seconds()), Filename: t.filename, Sha256: t.sha}, nil
+}
+
+func isUniqueViolation(err error) bool {
+	type sqlStater interface{ SQLState() string }
+	var se sqlStater
+	if errors.As(err, &se) {
+		return se.SQLState() == "23505"
+	}
+	return false
+}

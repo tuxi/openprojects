@@ -1,0 +1,139 @@
+// Package storage 封装 S3 兼容对象存储。下载固定对象版本（versionId）。
+package storage
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"time"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/tuxi/openprojects/objc-server/internal/config"
+)
+
+var ErrNotConfigured = errors.New("object storage not configured")
+
+type Client struct {
+	mc     *minio.Client
+	bucket string
+}
+
+func New(ctx context.Context, cfg config.Storage) (*Client, error) {
+	if !cfg.Enabled() {
+		return nil, ErrNotConfigured
+	}
+	mc, err := minio.New(cfg.Endpoint, &minio.Options{
+		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+		Secure: cfg.UseSSL,
+		Region: cfg.Region,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("minio client: %w", err)
+	}
+	c := &Client{mc: mc, bucket: cfg.Bucket}
+	if err := c.ensureBucket(ctx); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Client) ensureBucket(ctx context.Context) error {
+	ok, err := c.mc.BucketExists(ctx, c.bucket)
+	if err != nil {
+		return fmt.Errorf("bucket exists: %w", err)
+	}
+	if ok {
+		return nil
+	}
+	return c.mc.MakeBucket(ctx, c.bucket, minio.MakeBucketOptions{})
+}
+
+// EnableVersioning 是下载固定 versionId 的前提。已开启时重复调用无副作用。
+func (c *Client) EnableVersioning(ctx context.Context) error {
+	return c.mc.EnableVersioning(ctx, c.bucket)
+}
+
+// HashObject 服务端重算哈希：绝不相信客户端声明的 sha256。
+func (c *Client) HashObject(ctx context.Context, key string) (string, int64, error) {
+	obj, err := c.mc.GetObject(ctx, c.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return "", 0, err
+	}
+	defer obj.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, obj)
+	if err != nil {
+		return "", n, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+func (c *Client) Delete(ctx context.Context, key string) error {
+	return c.mc.RemoveObject(ctx, c.bucket, key, minio.RemoveObjectOptions{})
+}
+
+// PresignMedia 用于后台/前台内联展示图片，不带 attachment 头。
+func (c *Client) PresignMedia(ctx context.Context, key, mime string, ttl time.Duration) (string, error) {
+	params := url.Values{}
+	if mime != "" {
+		params.Set("response-content-type", mime)
+	}
+	u, err := c.mc.PresignedGetObject(ctx, c.bucket, key, ttl, params)
+	if err != nil {
+		return "", fmt.Errorf("presign media: %w", err)
+	}
+	return u.String(), nil
+}
+
+// PresignGet 固定版本 + 强制附件下载，避免源码包被浏览器当页面执行。
+func (c *Client) PresignGet(ctx context.Context, key, versionID, filename string, ttl time.Duration) (string, error) {
+	if versionID == "" {
+		return "", fmt.Errorf("missing version id")
+	}
+	params := url.Values{}
+	params.Set("versionId", versionID)
+	params.Set("response-content-disposition",
+		fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(filename)))
+	params.Set("response-content-type", "application/octet-stream")
+	u, err := c.mc.PresignedGetObject(ctx, c.bucket, key, ttl, params)
+	if err != nil {
+		return "", fmt.Errorf("presign get: %w", err)
+	}
+	return u.String(), nil
+}
+
+func (c *Client) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	u, err := c.mc.PresignedPutObject(ctx, c.bucket, key, ttl)
+	if err != nil {
+		return "", fmt.Errorf("presign put: %w", err)
+	}
+	return u.String(), nil
+}
+
+// Copy 把暂存对象复制到内容地址，并要求源对象 ETag 与校验时一致。
+func (c *Client) Copy(ctx context.Context, srcKey, srcETag, dstKey string) (string, error) {
+	opts := minio.CopyDestOptions{Bucket: c.bucket, Object: dstKey}
+	src := minio.CopySrcOptions{Bucket: c.bucket, Object: srcKey}
+	if srcETag != "" {
+		src.MatchETag = srcETag
+	}
+	info, err := c.mc.CopyObject(ctx, opts, src)
+	if err != nil {
+		return "", fmt.Errorf("copy object: %w", err)
+	}
+	return info.VersionID, nil
+}
+
+func (c *Client) Stat(ctx context.Context, key string) (int64, string, string, error) {
+	info, err := c.mc.StatObject(ctx, c.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		return 0, "", "", err
+	}
+	return info.Size, info.ETag, info.VersionID, nil
+}

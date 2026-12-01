@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background: #f7f6f3;
+  color: #1b1a17;
+}
+
+/* 项目卡片：密集、扁平、有边界感，不做电商式大圆角与阴影 */
+.card {
+  @apply border border-ink-200 bg-white transition-colors;
+}
+.card:hover {
+  @apply border-ink-400;
+}
+
+.tag {
+  @apply inline-flex items-center border border-ink-200 px-1.5 py-0.5 text-[11px] leading-4 text-ink-600;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

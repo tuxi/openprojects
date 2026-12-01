@@ -1,0 +1,1243 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Descriptions,
+  Divider,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Steps,
+  Table,
+  Tag,
+  Typography,
+  message,
+} from "antd";
+import {
+  ApiError,
+  api,
+  uploadFile,
+  type AdminProject,
+  type Artifact,
+  type CheckResult,
+  type License,
+  type Media,
+  type Offer,
+  type Release,
+  type TaxItem,
+  type Translation,
+} from "./api";
+
+const STEPS = ["基本信息", "内容", "技术规格", "媒体", "获取方式", "版本与产物", "授权", "权属声明", "预览与发布"];
+
+const FORMS = [
+  { value: "gui_app", label: "GUI 应用" },
+  { value: "game", label: "游戏" },
+  { value: "cli", label: "命令行" },
+  { value: "server", label: "服务端" },
+  { value: "library", label: "组件/框架" },
+  { value: "template", label: "模板/示例" },
+  { value: "historical", label: "历史项目" },
+  { value: "unfinished", label: "未完成" },
+];
+
+const MATURITY = ["concept", "prototype", "in_progress", "usable", "complete"].map((v) => ({ value: v, label: v }));
+const MAINT = ["unknown", "active", "low_activity", "unmaintained", "archived"].map((v) => ({ value: v, label: v }));
+const DEVMODE = ["handwritten", "ai_assisted", "ai_generated", "mixed", "unknown"].map((v) => ({ value: v, label: v }));
+const ORIGIN = ["self_authored", "work_for_hire", "licensed", "open_source_derivative", "third_party_resale"].map(
+  (v) => ({ value: v, label: v }),
+);
+const PURPOSE = ["live", "historical", "concept", "technical", "artwork"].map((v) => ({ value: v, label: v }));
+
+const err = (e: unknown) => (e instanceof ApiError ? e.message : "操作失败");
+
+export function Editor({ projectId, onBack }: { projectId: string; onBack: () => void }) {
+  const [p, setP] = useState<AdminProject | null>(null);
+  const [cats, setCats] = useState<TaxItem[]>([]);
+  const [tags, setTags] = useState<TaxItem[]>([]);
+  const [lics, setLics] = useState<License[]>([]);
+  const [releases, setReleases] = useState<Release[]>([]);
+  const [media, setMedia] = useState<Media[]>([]);
+  const [offers, setOffers] = useState<Offer[]>([]);
+  const [arts, setArts] = useState<Artifact[]>([]);
+  const [check, setCheck] = useState<CheckResult | null>(null);
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  const reload = async () => {
+    try {
+      const [proj, tax, ls, rs, ms, os, as] = await Promise.all([
+        api.getProject(projectId),
+        api.taxonomy(),
+        api.licenses(),
+        api.releases(projectId),
+        api.media(projectId),
+        api.offers(projectId),
+        api.artifacts(projectId),
+      ]);
+      setP(proj);
+      setCats(tax.categories);
+      setTags(tax.tags);
+      setLics(ls);
+      setReleases(rs);
+      setMedia(ms);
+      setOffers(os);
+      setArts(as);
+    } catch (e) {
+      message.error(err(e));
+    }
+  };
+
+  useEffect(() => {
+    void reload();
+  }, [projectId]);
+
+  const zh = useMemo(() => p?.translations?.find((t) => t.locale === (p.default_locale ?? "zh-Hans")), [p]);
+
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  if (!p) return <Card loading />;
+
+  const openPreview = async () => {
+    setBusy(true);
+    try {
+      const { path } = await api.previewToken(projectId);
+      const base = (import.meta.env.VITE_WEB_BASE as string | undefined) ?? "http://localhost:3000";
+      setPreviewUrl(`${base}/${p?.default_locale ?? "zh-Hans"}${path}`);
+    } catch (e) {
+      message.error(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runCheck = async () => {
+    setBusy(true);
+    try {
+      setCheck(await api.publishCheck(projectId));
+      setStep(8);
+    } catch (e) {
+      message.error(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doPublish = async () => {
+    setBusy(true);
+    try {
+      await api.publish(projectId);
+      message.success("已发布");
+      await reload();
+    } catch (e) {
+      if (e instanceof ApiError && e.violations?.length) {
+        setCheck({
+          block_count: e.violations.filter((v) => v.severity === "block").length,
+          warn_count: e.violations.filter((v) => v.severity === "warn").length,
+          violations: e.violations,
+        });
+        setStep(8);
+      }
+      message.error(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "176px minmax(0,1fr)", gap: 16 }}>
+      <div>
+        <Button size="small" onClick={onBack} style={{ marginBottom: 12 }}>
+          ← 项目列表
+        </Button>
+        <Steps
+          direction="vertical"
+          size="small"
+          current={step}
+          onChange={setStep}
+          items={STEPS.map((t, i) => ({
+            title: t,
+            status: i === step ? "process" : undefined,
+          }))}
+        />
+      </div>
+
+      <div>
+        <EditorHeader
+          p={p}
+          media={media}
+          releases={releases}
+          offers={offers}
+          check={check}
+          busy={busy}
+          onCheck={runCheck}
+          onPublish={doPublish}
+          onJump={setStep}
+          onPreview={openPreview}
+        />
+
+        {step === 0 ? <BasicStep p={p} cats={cats} tags={tags} onSaved={reload} /> : null}
+        {step === 1 ? <ContentStep p={p} zh={zh} onSaved={reload} /> : null}
+        {step === 2 ? (
+          <Card size="small" title="技术规格（版本级）">
+            <Alert
+              type="info"
+              showIcon
+              message="技术规格属于版本，不属于项目"
+              description="同一项目的 v1 可能只支持 macOS，v2 增加 iOS。请在「版本与产物」里为每个版本选择平台/语言/框架标签与 toolchain。"
+            />
+            <div style={{ marginTop: 12, fontSize: 12, color: "#5b564d" }}>
+              当前版本：{releases.map((r) => r.version).join("、") || "无"}
+            </div>
+          </Card>
+        ) : null}
+        {step === 3 ? <MediaStep p={p} media={media} onChanged={reload} /> : null}
+        {step === 4 ? <OfferStep p={p} offers={offers} arts={arts} lics={lics} onChanged={reload} /> : null}
+        {step === 5 ? <ReleaseStep p={p} releases={releases} tags={tags} onChanged={reload} /> : null}
+        {step === 6 ? (
+          <Card size="small" title="授权条款">
+            <Table
+              size="small"
+              rowKey="id"
+              pagination={false}
+              dataSource={lics}
+              columns={[
+                { title: "名称", dataIndex: "name" },
+                { title: "code", dataIndex: "code" },
+                { title: "版本", dataIndex: "version" },
+                { title: "类型", dataIndex: "kind" },
+                { title: "可转售", dataIndex: "resale_allowed", render: (v) => (v ? "是" : "否") },
+              ]}
+            />
+            <Alert
+              style={{ marginTop: 12 }}
+              type="warning"
+              showIcon
+              message="条款版本不可变（DB-16）"
+              description="修改条款必须发布新版本；已售订单与权益仍指向购买时的版本。P0 不提供条款在线编辑。"
+            />
+          </Card>
+        ) : null}
+        {step === 7 ? <OwnershipStep p={p} onSaved={reload} /> : null}
+        {step === 8 ? (
+          <PublishStep
+            p={p}
+            media={media}
+            releases={releases}
+            offers={offers}
+            check={check}
+            onCheck={runCheck}
+            onPublish={doPublish}
+            busy={busy}
+          />
+        ) : null}
+      </div>
+
+      <Modal
+        open={!!previewUrl}
+        onCancel={() => setPreviewUrl(null)}
+        footer={null}
+        width="92%"
+        style={{ top: 16 }}
+        title="预览（未发布草稿 · 链接 30 分钟有效 · 不进索引）"
+      >
+        {previewUrl ? (
+          <iframe
+            src={previewUrl}
+            title="项目预览"
+            style={{ width: "100%", height: "76vh", border: "1px solid #e6e3dc", background: "#f7f6f3" }}
+          />
+        ) : null}
+      </Modal>
+    </div>
+  );
+}
+
+function BasicStep({ p, cats, tags, onSaved }: { p: AdminProject; cats: TaxItem[]; tags: TaxItem[]; onSaved: () => void }) {
+  return (
+    <Card size="small" title="基本信息" extra={<Tag>保存后仍是草稿</Tag>}>
+      <Form
+        key={p.updated_at}
+        layout="vertical"
+        initialValues={{
+          title: p.translations?.[0]?.title ?? p.title,
+          tagline: p.translations?.[0]?.tagline ?? "",
+          maturity: p.maturity ?? "prototype",
+          maintenance_status: p.maintenance_status ?? "unknown",
+          development_method: p.development_method ?? "unknown",
+          source_origin: p.source_origin ?? "self_authored",
+          forms: p.forms ?? [],
+          tag_slugs: p.tag_slugs ?? [],
+          primary_category_id: p.primary_category_id ?? undefined,
+        }}
+        onFinish={async (v) => {
+          try {
+            const locale = p.default_locale ?? "zh-Hans";
+            await api.patchProject(p.id, {
+              maturity: v.maturity,
+              maintenance_status: v.maintenance_status,
+              development_method: v.development_method,
+              source_origin: v.source_origin,
+              forms: v.forms,
+              tag_slugs: v.tag_slugs,
+              primary_category_id: v.primary_category_id ?? null,
+              translations: [{ locale, title: v.title, tagline: v.tagline }],
+            });
+            message.success("已保存");
+            onSaved();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Form.Item name="title" label="标题" rules={[{ required: true }]}>
+          <Input />
+        </Form.Item>
+        <Form.Item name="tagline" label="一句话简介">
+          <Input maxLength={80} showCount />
+        </Form.Item>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 12 }}>
+          <Form.Item name="maturity" label="完成度">
+            <Select options={MATURITY} />
+          </Form.Item>
+          <Form.Item name="maintenance_status" label="维护状态">
+            <Select options={MAINT} />
+          </Form.Item>
+          <Form.Item name="development_method" label="开发方式">
+            <Select options={DEVMODE} />
+          </Form.Item>
+          <Form.Item name="source_origin" label="源码权属">
+            <Select options={ORIGIN} />
+          </Form.Item>
+        </div>
+        <Form.Item name="forms" label="项目形态（决定资料要求）">
+          <Select mode="multiple" options={FORMS} />
+        </Form.Item>
+        <Form.Item name="tag_slugs" label="技术标签（平台 / 语言 / 框架 / 用途）">
+          <Select
+            mode="multiple"
+            showSearch
+            optionFilterProp="label"
+            options={tags.map((t) => ({ value: t.slug, label: `${t.name} (${t.kind})` }))}
+          />
+        </Form.Item>
+        <Form.Item name="primary_category_id" label="主分类（决定它出现在哪个入口）">
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="未设置"
+            options={cats.map((c) => ({ value: c.id, label: c.name }))}
+          />
+        </Form.Item>
+        <Divider />
+        <Button type="primary" htmlType="submit">
+          保存
+        </Button>
+      </Form>
+    </Card>
+  );
+}
+
+function ContentStep({ p, zh, onSaved }: { p: AdminProject; zh?: Translation; onSaved: () => void }) {
+  return (
+    <Card size="small" title="内容（默认语言）" extra={<Tag>PS-130 要求四项必填</Tag>}>
+      <Form
+        key={p.updated_at}
+        layout="vertical"
+        initialValues={{
+          description_md: zh?.description_md ?? "",
+          requirements_md: zh?.requirements_md ?? "",
+          what_works_md: zh?.what_works_md ?? "",
+          not_implemented_md: zh?.not_implemented_md ?? "",
+          known_issues_md: zh?.known_issues_md ?? "",
+          completion_note_md: zh?.completion_note_md ?? "",
+        }}
+        onFinish={async (v) => {
+          try {
+            await api.patchProject(p.id, {
+              translations: [{ locale: p.default_locale ?? "zh-Hans", title: zh?.title ?? p.title, ...v }],
+            });
+            message.success("已保存");
+            onSaved();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Form.Item name="description_md" label="项目说明" rules={[{ required: true }]}>
+          <Input.TextArea rows={5} placeholder="写清它是什么、解决什么问题、和同类有什么不同" />
+        </Form.Item>
+        <Form.Item name="what_works_md" label="已实现功能" rules={[{ required: true }]}>
+          <Input.TextArea rows={3} placeholder="逐条列出真实可用的功能" />
+        </Form.Item>
+        <Form.Item name="not_implemented_md" label="未实现功能">
+          <Input.TextArea rows={2} />
+        </Form.Item>
+        <Form.Item
+          name="known_issues_md"
+          label="已知问题"
+          rules={[{ required: true, message: "确无问题请填「暂无已知问题」" }]}
+        >
+          <Input.TextArea rows={3} />
+        </Form.Item>
+        <Form.Item name="requirements_md" label="环境 / 依赖要求">
+          <Input.TextArea rows={2} />
+        </Form.Item>
+        <Form.Item name="completion_note_md" label="完成度说明（未完成项目必填）">
+          <Input.TextArea rows={2} />
+        </Form.Item>
+        <Button type="primary" htmlType="submit">
+          保存
+        </Button>
+      </Form>
+    </Card>
+  );
+}
+
+function MediaStep({ p, media, onChanged }: { p: AdminProject; media: Media[]; onChanged: () => void }) {
+  const [purpose, setPurpose] = useState("live");
+  const [uploading, setUploading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const onPick = async (file: File) => {
+    setUploading(true);
+    try {
+      const kind = file.type.startsWith("video") ? "video" : file.type === "image/gif" ? "gif" : "image";
+      await uploadFile(p.id, file, "media", {
+        media_kind: kind,
+        media_purpose: purpose,
+        caption: file.name,
+      });
+      message.success("已上传");
+      onChanged();
+    } catch (e) {
+      message.error(err(e));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const save = async (id: string, body: Record<string, unknown>) => {
+    setBusyId(id);
+    try {
+      await api.updateMedia(id, body);
+      onChanged();
+    } catch (e) {
+      message.error(err(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const move = async (index: number, delta: number) => {
+    const next = [...media];
+    const target = index + delta;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    try {
+      await api.reorderMedia(p.id, next.map((m) => m.id));
+      onChanged();
+    } catch (e) {
+      message.error(err(e));
+    }
+  };
+
+  const remove = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.deleteMedia(id);
+      onChanged();
+    } catch (e) {
+      message.error(err(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Card
+      size="small"
+      title="媒体资料"
+      extra={
+        <Space>
+          <Select value={purpose} onChange={setPurpose} options={PURPOSE} style={{ width: 140 }} />
+          <label style={{ display: "inline-block" }}>
+            <input
+              type="file"
+              accept="image/*,video/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void onPick(f);
+                e.target.value = "";
+              }}
+            />
+            <Button
+              type="primary"
+              loading={uploading}
+              onClick={(e) => (e.currentTarget.previousElementSibling as HTMLInputElement)?.click()}
+            >
+              上传
+            </Button>
+          </label>
+        </Space>
+      }
+    >
+      <Alert
+        type="info"
+        showIcon
+        message="用途决定它在详情页出现在哪，排序决定它排第几"
+        description="live=真实运行截图（首屏白底角标）；historical=历史资料；concept=概念示意（深色角标）；technical=架构图/终端输出；artwork=封面。第一张 live 会作为发现页封面。"
+        style={{ marginBottom: 12 }}
+      />
+      {media.length === 0 ? (
+        <Empty description="还没有媒体" />
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))", gap: 10 }}>
+          {media.map((m, i) => (
+            <div key={m.id} style={{ border: "1px solid #e6e3dc", background: "#fff", opacity: busyId === m.id ? 0.6 : 1 }}>
+              {m.url ? (
+                <img src={m.url} alt={m.caption ?? ""} style={{ width: "100%", height: 104, objectFit: "cover", display: "block" }} />
+              ) : (
+                <div style={{ height: 104, display: "grid", placeItems: "center", color: "#8b8579", fontSize: 11 }}>
+                  {m.kind}
+                </div>
+              )}
+              <div style={{ padding: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+                <Select
+                  size="small"
+                  value={m.purpose}
+                  options={PURPOSE}
+                  onChange={(v) => void save(m.id, { purpose: v })}
+                />
+                <Input
+                  size="small"
+                  defaultValue={m.caption ?? ""}
+                  placeholder="图注（说明这是真实截图还是示意）"
+                  onBlur={(e) => {
+                    if (e.target.value !== (m.caption ?? "")) void save(m.id, { caption: e.target.value });
+                  }}
+                />
+                <Space size={4}>
+                  <Button size="small" disabled={i === 0} onClick={() => void move(i, -1)}>
+                    ←
+                  </Button>
+                  <Button size="small" disabled={i === media.length - 1} onClick={() => void move(i, 1)}>
+                    →
+                  </Button>
+                  <Button size="small" danger onClick={() => void remove(m.id)}>
+                    删除
+                  </Button>
+                  {i === 0 ? <Tag>首图</Tag> : null}
+                </Space>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function OfferStep({
+  p,
+  offers,
+  arts,
+  lics,
+  onChanged,
+}: {
+  p: AdminProject;
+  offers: Offer[];
+  arts: Artifact[];
+  lics: License[];
+  onChanged: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [form] = Form.useForm();
+  const [manifestFor, setManifestFor] = useState<Offer | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [editFor, setEditFor] = useState<Offer | null>(null);
+  const [editForm] = Form.useForm();
+
+  return (
+    <Card
+      size="small"
+      title="获取方式（Offer）"
+      extra={
+        <Button type="primary" onClick={() => setOpen(true)}>
+          新建 Offer
+        </Button>
+      }
+    >
+      <Alert
+        type="warning"
+        showIcon
+        message="源码/编译产物必须有授权条款，且必须登记交付清单"
+        description="没有交付清单，系统无法判断「免费版给哪些文件、付费版给哪些文件」，鉴权时只能拒绝。"
+        style={{ marginBottom: 12 }}
+      />
+      <Table
+        size="small"
+        rowKey="id"
+        pagination={false}
+        dataSource={offers}
+        locale={{ emptyText: "还没有 Offer（当前等于仅展示）" }}
+        columns={[
+          { title: "code", dataIndex: "code" },
+          { title: "交付", dataIndex: "delivery_type" },
+          { title: "获取", dataIndex: "access_policy" },
+          { title: "范围", dataIndex: "grant_scope" },
+          { title: "授权", dataIndex: "license_name", render: (v) => v ?? "—" },
+          {
+            title: "价格",
+            dataIndex: "prices",
+            render: (v: Offer["prices"]) => (v.length ? v.map((x) => `${x.currency} ${x.amount_minor / 100}`).join(",") : "免费"),
+          },
+          {
+            title: "交付清单",
+            dataIndex: "artifact_ids",
+            render: (ids: string[], row: Offer) => (
+              <Button
+                size="small"
+                onClick={() => {
+                  setManifestFor(row);
+                  setPicked(ids);
+                }}
+              >
+                {ids.length} 个文件
+              </Button>
+            ),
+          },
+          {
+            title: "",
+            key: "ops",
+            render: (_: unknown, row: Offer) => (
+              <Button
+                size="small"
+                onClick={() => {
+                  setEditFor(row);
+                  editForm.setFieldsValue({
+                    access_policy: row.access_policy,
+                    grant_scope: row.grant_scope,
+                    license_id: row.license_id ?? undefined,
+                    external_url: row.external_url ?? undefined,
+                  });
+                }}
+              >
+                编辑
+              </Button>
+            ),
+          },
+        ]}
+      />
+
+      <Modal
+        open={!!editFor}
+        title={`编辑 Offer · ${editFor?.code ?? ""}`}
+        okText="保存"
+        onCancel={() => setEditFor(null)}
+        onOk={async () => {
+          const v = await editForm.validateFields();
+          try {
+            await api.updateOffer(editFor!.id, {
+              access_policy: v.access_policy,
+              grant_scope: v.grant_scope,
+              license_id: v.license_id ?? "",
+              external_url: v.external_url ?? null,
+            });
+            message.success("已保存");
+            setEditFor(null);
+            onChanged();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Alert
+          type="info"
+          showIcon
+          message="已签发的权益不受影响"
+          description="改获取方式只影响后续领取；已发出的权益有独立快照（entitlement_artifacts）。"
+          style={{ marginBottom: 12 }}
+        />
+        <Form form={editForm} layout="vertical">
+          <Form.Item name="access_policy" label="获取方式">
+            <Select
+              options={[
+                { value: "login", label: "登录后可获取" },
+                { value: "purchase", label: "付费购买" },
+                { value: "public", label: "公开（无需登录）" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="grant_scope" label="授权范围">
+            <Select
+              options={[
+                { value: "single_release", label: "仅当前版本" },
+                { value: "all_releases", label: "含当前全部版本" },
+                { value: "include_future", label: "含后续更新" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="license_id" label="授权条款">
+            <Select allowClear options={lics.map((l) => ({ value: l.license_id, label: `${l.name} ${l.version}` }))} />
+          </Form.Item>
+          <Form.Item name="external_url" label="外链（仅 public 使用）">
+            <Input placeholder="https://..." />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={open}
+        title="新建 Offer"
+        okText="创建"
+        onCancel={() => setOpen(false)}
+        onOk={async () => {
+          const v = await form.validateFields();
+          try {
+            await api.createOffer(p.id, {
+              code: v.code,
+              delivery_type: v.delivery_type,
+              access_policy: v.access_policy,
+              grant_scope: v.grant_scope,
+              license_id: v.license_id,
+              external_url: v.external_url,
+              prices:
+                v.access_policy === "purchase"
+                  ? [{ currency: "CNY", amount_minor: Math.round((v.price ?? 0) * 100) }]
+                  : [],
+            });
+            setOpen(false);
+            form.resetFields();
+            onChanged();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{ delivery_type: "source", access_policy: "login", grant_scope: "include_future" }}
+        >
+          <Form.Item name="code" label="code（项目内唯一）" rules={[{ required: true }]}>
+            <Input placeholder="free / full / assets" />
+          </Form.Item>
+          <Form.Item name="delivery_type" label="交付类型">
+            <Select
+              options={[
+                { value: "source", label: "源码" },
+                { value: "binary", label: "编译产物" },
+                { value: "demo", label: "试玩/演示链接" },
+                { value: "repository", label: "开源仓库链接" },
+                { value: "license", label: "仅商业授权" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="access_policy" label="获取条件">
+            <Select
+              options={[
+                { value: "login", label: "登录领取（免费）" },
+                { value: "purchase", label: "付费（P1 生效）" },
+                { value: "public", label: "公开（不产生权益）" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="grant_scope" label="授权范围">
+            <Select
+              options={[
+                { value: "include_future", label: "含后续更新" },
+                { value: "all_releases", label: "仅当前全部版本" },
+                { value: "single_release", label: "仅单个版本" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="license_id" label="授权条款" rules={[{ required: true }]}>
+            <Select options={lics.map((l) => ({ value: l.license_id, label: `${l.name} v${l.version}` }))} />
+          </Form.Item>
+          <Form.Item name="external_url" label="外链（demo/repository 必填）">
+            <Input placeholder="https://" />
+          </Form.Item>
+          <Form.Item name="price" label="价格（元，仅付费）">
+            <InputNumber min={0} style={{ width: "100%" }} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={manifestFor !== null}
+        title={`交付清单 · ${manifestFor?.code ?? ""}`}
+        okText="保存"
+        onCancel={() => setManifestFor(null)}
+        onOk={async () => {
+          if (!manifestFor) return;
+          try {
+            await api.setManifest(manifestFor.id, picked);
+            setManifestFor(null);
+            onChanged();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        {arts.length === 0 ? (
+          <Empty description="还没有产物，请先在「版本与产物」上传" />
+        ) : (
+          <Checkbox.Group
+            value={picked}
+            onChange={(v) => setPicked(v as string[])}
+            style={{ display: "flex", flexDirection: "column", gap: 8 }}
+          >
+            {arts.map((a) => (
+              <Checkbox key={a.id} value={a.id}>
+                <code>v{a.release_version}</code> · {a.kind} · {a.filename} · {(a.bytes / 1024).toFixed(0)}KB
+              </Checkbox>
+            ))}
+          </Checkbox.Group>
+        )}
+      </Modal>
+    </Card>
+  );
+}
+
+function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releases: Release[]; tags: TaxItem[]; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [form] = Form.useForm();
+  const [uploading, setUploading] = useState<string | null>(null);
+
+  return (
+    <Card
+      size="small"
+      title="版本与产物"
+      extra={
+        <Button type="primary" onClick={() => setOpen(true)}>
+          新建版本
+        </Button>
+      }
+    >
+      {releases.length === 0 ? <Empty description="还没有版本" /> : null}
+      {releases.map((r) => (
+        <Card
+          key={r.id}
+          size="small"
+          style={{ marginBottom: 10 }}
+          title={
+            <Space>
+              <code>v{r.version}</code>
+              <Tag>{r.status}</Tag>
+              {r.sealed ? <Tag color="red">已 seal</Tag> : null}
+              <span style={{ fontSize: 12, color: "#8b8579" }}>{r.artifact_count} 个文件</span>
+            </Space>
+          }
+          extra={
+            <Space>
+              {!r.sealed ? (
+                <>
+                  <label>
+                    <input
+                      type="file"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setUploading(r.id);
+                        uploadFile(p.id, f, "artifact", { release_id: r.id, kind: "source" })
+                          .then(() => {
+                            message.success("已上传");
+                            onChanged();
+                          })
+                          .catch((e2) => message.error(err(e2)))
+                          .finally(() => setUploading(null));
+                        e.target.value = "";
+                      }}
+                    />
+                    <Button size="small" loading={uploading === r.id} onClick={(e) => (e.currentTarget.previousElementSibling as HTMLInputElement)?.click()}>
+                      上传产物
+                    </Button>
+                  </label>
+                  <Button
+                    size="small"
+                    type="primary"
+                    disabled={r.artifact_count === 0}
+                    onClick={async () => {
+                      try {
+                        await api.publishRelease(r.id);
+                        message.success("版本已发布（产物已 seal）");
+                        onChanged();
+                      } catch (e2) {
+                        message.error(err(e2));
+                      }
+                    }}
+                  >
+                    发布版本
+                  </Button>
+                </>
+              ) : (
+                <Tag color="default">不可修改</Tag>
+              )}
+            </Space>
+          }
+        >
+          <Descriptions size="small" column={3}>
+            <Descriptions.Item label="工具链">
+              {Object.entries(r.toolchain ?? {}).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"}
+            </Descriptions.Item>
+            <Descriptions.Item label="申报">{r.build_status} / {r.runtime_status}</Descriptions.Item>
+            <Descriptions.Item label="标签">
+              {r.tag_slugs.length ? r.tag_slugs.join(", ") : "—"}
+            </Descriptions.Item>
+          </Descriptions>
+          <div style={{ fontSize: 12, color: "#5b564d" }}>{r.notes_md || "无版本说明"}</div>
+          {r.artifacts.length > 0 ? (
+            <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 12 }}>
+              {r.artifacts.map((a) => (
+                <li key={a.id}>
+                  <code>{a.filename}</code> · {a.kind} · {(a.bytes / 1024).toFixed(0)}KB · sha {a.sha256.slice(0, 8)}…
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Card>
+      ))}
+
+      <Modal
+        open={open}
+        title="新建版本"
+        okText="创建"
+        onCancel={() => setOpen(false)}
+        onOk={async () => {
+          const v = await form.validateFields();
+          try {
+            await api.createRelease(p.id, {
+              version: v.version,
+              channel: v.channel,
+              toolchain: {
+                xcode: v.xcode || "",
+                swift: v.swift || "",
+                other: v.other || "",
+              },
+              build_status: v.build_status,
+              runtime_status: v.runtime_status,
+              tag_slugs: v.tag_slugs,
+              notes_md: v.notes_md,
+            });
+            setOpen(false);
+            form.resetFields();
+            onChanged();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{ channel: "stable", build_status: "unknown", runtime_status: "unknown" }}
+        >
+          <Form.Item name="version" label="版本号" rules={[{ required: true }]}>
+            <Input placeholder="1.0.0" />
+          </Form.Item>
+          <Space wrap>
+            <Form.Item name="channel" label="通道">
+              <Select options={[{ value: "stable" }, { value: "beta" }]} style={{ width: 110 }} />
+            </Form.Item>
+            <Form.Item name="build_status" label="申报构建">
+              <Select
+                style={{ width: 130 }}
+                options={["unknown", "passing", "failing", "partial"].map((v) => ({ value: v, label: v }))}
+              />
+            </Form.Item>
+            <Form.Item name="runtime_status" label="申报运行">
+              <Select
+                style={{ width: 130 }}
+                options={["unknown", "running", "not_running", "partial"].map((v) => ({ value: v, label: v }))}
+              />
+            </Form.Item>
+          </Space>
+          <Space wrap>
+            <Form.Item name="xcode" label="Xcode">
+              <Input style={{ width: 110 }} placeholder="26.1" />
+            </Form.Item>
+            <Form.Item name="swift" label="Swift">
+              <Input style={{ width: 110 }} placeholder="6.2" />
+            </Form.Item>
+            <Form.Item name="other" label="其他环境">
+              <Input style={{ width: 160 }} placeholder="macOS 15.5" />
+            </Form.Item>
+          </Space>
+          <Form.Item name="tag_slugs" label="技术标签（至少 1 平台 + 1 语言）">
+            <Select
+              mode="multiple"
+              options={tags.map((t) => ({ value: t.slug, label: `${t.name} (${t.kind})` }))}
+            />
+          </Form.Item>
+          <Form.Item name="notes_md" label="版本说明">
+            <Input.TextArea rows={3} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Card>
+  );
+}
+
+function OwnershipStep({ p, onSaved }: { p: AdminProject; onSaved: () => void }) {
+  return (
+    <Card size="small" title="权属与依赖声明">
+      <Form
+        key={p.updated_at}
+        layout="vertical"
+        initialValues={{ source_origin_note: p.source_origin_note ?? "", license_note: p.license_note ?? "" }}
+        onFinish={async (v) => {
+          try {
+            await api.patchProject(p.id, {
+              source_origin_note: v.source_origin_note,
+              license_note: v.license_note,
+            });
+            message.success("已保存");
+            onSaved();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Alert
+          type="warning"
+          showIcon
+          message="委托开发 / 已获授权 / 开源衍生 / 代理销售 必须填写来源"
+          description="开源衍生需写上游仓库与 SPDX 许可证；GPL/AGPL 需提示传染性。"
+          style={{ marginBottom: 12 }}
+        />
+        <Form.Item name="source_origin_note" label="权属来源说明">
+          <Input.TextArea rows={3} placeholder="如：基于 github.com/x/y（MIT）二次开发" />
+        </Form.Item>
+        <Form.Item name="license_note" label="第三方依赖 / 商业素材说明">
+          <Input.TextArea rows={3} />
+        </Form.Item>
+        <Button type="primary" htmlType="submit">
+          保存
+        </Button>
+      </Form>
+    </Card>
+  );
+}
+
+function PublishStep({
+  p,
+  media,
+  releases,
+  offers,
+  check,
+  onCheck,
+  onPublish,
+  busy,
+}: {
+  p: AdminProject;
+  media: Media[];
+  releases: Release[];
+  offers: Offer[];
+  check: CheckResult | null;
+  onCheck: () => void;
+  onPublish: () => void;
+  busy: boolean;
+}) {
+  const live = media.filter((m) => m.purpose === "live");
+  return (
+    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <Card size="small" title="预览（发布后 Web 端渲染此内容）">
+        <Typography.Title level={5} style={{ marginTop: 0 }}>
+          {p.title}
+        </Typography.Title>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <Tag>{p.maturity}</Tag>
+          <Tag>{p.maintenance_status}</Tag>
+          <Tag>{p.source_origin}</Tag>
+          {p.forms?.map((f) => <Tag key={f}>{f}</Tag>)}
+        </div>
+        {live.length > 0 ? (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {live.slice(0, 3).map((m) =>
+              m.url ? <img key={m.id} src={m.url} style={{ width: 160, height: 100, objectFit: "cover" }} /> : null,
+            )}
+          </div>
+        ) : (
+          <Alert type="warning" showIcon message="没有 live 截图，Web 首屏会显示空状态" />
+        )}
+        <Divider style={{ margin: "12px 0" }} />
+        <Descriptions size="small" column={2}>
+          <Descriptions.Item label="版本">
+            {releases.filter((r) => r.status === "published").map((r) => r.version).join(", ") || "无已发布版本"}
+          </Descriptions.Item>
+          <Descriptions.Item label="获取方式">
+            {offers.map((o) => `${o.code}(${o.access_policy})`).join(" / ") || "仅展示"}
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
+
+      <Card
+        size="small"
+        title="发布检查"
+        extra={
+          <Space>
+            <Button onClick={onCheck} loading={busy}>
+              检查
+            </Button>
+            <Button type="primary" onClick={onPublish} loading={busy}>
+              发布
+            </Button>
+          </Space>
+        }
+      >
+        {check ? (
+          <>
+            <Space style={{ marginBottom: 8 }}>
+              <Tag color="red">阻断 {check.block_count}</Tag>
+              <Tag color="orange">警告 {check.warn_count}</Tag>
+            </Space>
+            <Table
+              size="small"
+              pagination={false}
+              rowKey={(r) => `${r.code}-${r.field ?? ""}`}
+              dataSource={check.violations}
+              locale={{ emptyText: "全部通过" }}
+              columns={[
+                { title: "规则", dataIndex: "code", width: 90 },
+                {
+                  title: "级别",
+                  dataIndex: "severity",
+                  width: 70,
+                  render: (v) => <Tag color={v === "block" ? "red" : "orange"}>{v}</Tag>,
+                },
+                { title: "说明", dataIndex: "message" },
+                { title: "建议", dataIndex: "hint" },
+              ]}
+            />
+          </>
+        ) : (
+          <Typography.Text type="secondary">点击「检查」运行全部 PS 规则（服务端权威）</Typography.Text>
+        )}
+      </Card>
+    </Space>
+  );
+}
+
+function EditorHeader({
+  p,
+  media,
+  releases,
+  offers,
+  check,
+  busy,
+  onCheck,
+  onPublish,
+  onJump,
+  onPreview,
+}: {
+  p: AdminProject;
+  media: Media[];
+  releases: Release[];
+  offers: Offer[];
+  check: CheckResult | null;
+  busy: boolean;
+  onCheck: () => void;
+  onPublish: () => void;
+  onJump: (n: number) => void;
+  onPreview: () => void;
+}) {
+  const zh = p.translations?.find((t) => t.locale === (p.default_locale ?? "zh-Hans"));
+  const sourceOffers = offers.filter((o) => o.delivery_type === "source" || o.delivery_type === "binary");
+
+  const items = [
+    {
+      label: "基本信息",
+      step: 0,
+      done: !!p.title && (p.forms?.length ?? 0) > 0 && (p.tag_slugs?.length ?? 0) >= 2,
+    },
+    {
+      label: "内容",
+      step: 1,
+      done: !!(zh?.description_md && zh?.what_works_md && zh?.known_issues_md),
+    },
+    { label: "媒体", step: 3, done: media.length > 0 },
+    { label: "版本", step: 5, done: releases.some((r) => r.status === "published") },
+    { label: "获取方式", step: 4, done: offers.length > 0 },
+    {
+      label: "交付清单",
+      step: 4,
+      done: sourceOffers.length > 0 && sourceOffers.every((o) => o.artifact_ids.length > 0),
+    },
+    {
+      label: "权属",
+      step: 7,
+      done: p.source_origin === "self_authored" ? true : !!p.source_origin_note,
+    },
+  ];
+  const doneCount = items.filter((i) => i.done).length;
+
+  return (
+    <div
+      style={{
+        border: "1px solid #e6e3dc",
+        background: "#fff",
+        padding: "10px 12px",
+        marginBottom: 12,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <Typography.Text strong style={{ fontSize: 15 }}>
+          {p.title}
+        </Typography.Text>
+        <Tag color={p.status === "published" ? "green" : undefined} style={{ marginInlineEnd: 0 }}>
+          {p.status}
+        </Tag>
+        <code style={{ fontSize: 11, color: "#8b8579" }}>{p.slug}</code>
+        <span style={{ marginLeft: "auto", fontSize: 11, color: "#8b8579" }}>
+          完成 {doneCount}/{items.length}
+        </span>
+        <Button size="small" onClick={onPreview} loading={busy}>
+          预览
+        </Button>
+        <Button size="small" onClick={onCheck} loading={busy}>
+          检查
+        </Button>
+        <Button size="small" type="primary" onClick={onPublish} loading={busy}>
+          发布
+        </Button>
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+        {items.map((i) => (
+          <button
+            key={i.label}
+            onClick={() => onJump(i.step)}
+            style={{
+              cursor: "pointer",
+              fontSize: 11,
+              lineHeight: "18px",
+              padding: "0 6px",
+              border: `1px solid ${i.done ? "#c0dd97" : "#dcd8cf"}`,
+              background: i.done ? "#eaf3de" : "#f7f6f3",
+              color: i.done ? "#3b6d11" : "#5b564d",
+            }}
+          >
+            {i.done ? "✓" : "○"} {i.label}
+          </button>
+        ))}
+        {check ? (
+          <span style={{ marginLeft: "auto", fontSize: 11 }}>
+            <Tag color={check.block_count ? "red" : "green"}>{check.block_count} 阻断</Tag>
+            <Tag color={check.warn_count ? "orange" : "default"}>{check.warn_count} 警告</Tag>
+          </span>
+        ) : null}
+      </div>
+
+    </div>
+  );
+}

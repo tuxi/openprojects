@@ -1,0 +1,1496 @@
+openapi: 3.1.0
+info:
+  title: objc.com API
+  version: 0.1.0-p0
+  summary: P0 契约（发现、详情、领取、Library、签名下载、Admin 发布）
+  description: |
+    契约与 `docs/DATA_MODEL.md` v0.3、`docs/PROJECT_STANDARD.md` v0.2 对齐。
+
+    约定：
+    - 成功响应统一 `{ data, meta }`；失败统一 `{ error, meta }`。
+    - `error.code` 为稳定枚举，前端据此分支，不解析 `message`。
+    - `meta.locale` 为**实际返回**的语言，`meta.is_fallback=true` 表示回退到默认语言。
+    - 金额一律整数最小单位（`*_minor`）+ 独立 `currency`。
+    - 时间一律 RFC3339 UTC。
+    - 契约允许在正式上线前迭代；变更需同步 `docs/DATA_MODEL.md` 与迁移。
+
+    本文件在 P0 阶段覆盖垂直切片的全部端点，其中标注 `x-p0: stub` 的端点在骨架阶段返回 501。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发（docker compose）
+tags:
+  - name: public
+    description: 公开只读
+  - name: auth
+  - name: library
+  - name: admin
+    description: 管理端（cookie 认证，独立于前台）
+
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      tags: [public]
+      security: []
+      responses:
+        "200":
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+  /readyz:
+    get:
+      operationId: readyz
+      tags: [public]
+      security: []
+      responses:
+        "200": { description: 依赖（DB/存储）就绪 }
+        "503": { description: 依赖不可用 }
+
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      tags: [public]
+      security: []
+      parameters:
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" } }
+        - { name: q, in: query, schema: { type: string }, description: 标题/别名模糊匹配（pg_trgm） }
+        - { name: category, in: query, schema: { type: string }, description: 分类 slug }
+        - { name: form, in: query, schema: { $ref: "#/components/schemas/ProjectForm" } }
+        - name: tag
+          in: query
+          schema: { type: array, items: { type: string } }
+          style: form
+          explode: true
+          description: 标签 slug，多值为 AND
+        - { name: free, in: query, schema: { type: boolean }, description: true=仅可免费获取 }
+        - { name: maintenance, in: query, schema: { $ref: "#/components/schemas/MaintenanceStatus" } }
+        - { name: maturity, in: query, schema: { $ref: "#/components/schemas/Maturity" } }
+        - { name: sort, in: query, schema: { type: string, enum: [latest, featured] }, description: 默认 latest }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 48, default: 24 } }
+      responses:
+        "200":
+          description: 项目列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/ProjectSummary" }
+                      meta: { $ref: "#/components/schemas/MetaWithPaging" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/v1/projects/{slug}:
+    get:
+      operationId: getProject
+      tags: [public]
+      security: []
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" } }
+      responses:
+        "200":
+          description: 项目详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ProjectDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/categories:
+    get:
+      operationId: listCategories
+      tags: [public]
+      security: []
+      parameters:
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" } }
+      responses:
+        "200":
+          description: 分类（含翻译）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/Category" }
+
+  /api/v1/tags:
+    get:
+      operationId: listTags
+      tags: [public]
+      security: []
+      parameters:
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" } }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/TagKind" } }
+      responses:
+        "200":
+          description: 标签（含翻译）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/Tag" }
+
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, display_name]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                display_name: { type: string, maxLength: 40 }
+                locale: { $ref: "#/components/schemas/Locale" }
+      responses:
+        "201":
+          description: 注册成功并建立会话
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/User" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: "登录成功（Set-Cookie: objc_session）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      responses:
+        "204": { description: 已登出 }
+
+  /api/v1/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      responses:
+        "200":
+          description: 当前用户
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/entitlements:
+    post:
+      operationId: grantEntitlement
+      tags: [library]
+      description: 领取（P0 仅支持 access_policy=login 的 Offer）。幂等：已持有则返回既有权益。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offer_id]
+              properties:
+                offer_id: { type: string, format: uuid }
+                release_id:
+                  type: string
+                  format: uuid
+                  description: 仅 grant_scope=single_release 时必填
+      responses:
+        "200":
+          description: 已持有（幂等命中）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Entitlement" }
+        "201":
+          description: 新签发
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Entitlement" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+
+  /api/v1/library:
+    get:
+      operationId: listLibrary
+      tags: [library]
+      parameters:
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" } }
+      responses:
+        "200":
+          description: 已获取项目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/LibraryItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/downloads:
+    post:
+      operationId: requestDownload
+      tags: [library]
+      description: |
+        签发一次性下载凭证。**签发不代表下载完成**，服务端只记 `download_requests`。
+        鉴权只认 `entitlement_artifacts` 快照，不实时读交付清单。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [artifact_id]
+              properties:
+                artifact_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 签名 URL
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [url, expires_in, filename, sha256]
+                        properties:
+                          url: { type: string, format: uri }
+                          expires_in: { type: integer, example: 300 }
+                          filename: { type: string }
+                          sha256: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: 无权限（统一 DOWNLOAD_NOT_ALLOWED，不区分具体原因）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /admin/api/auth/login:
+    post:
+      operationId: adminLogin
+      tags: [admin]
+      security: []
+      summary: 管理端登录（P0 单 super 账号）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+                totp: { type: string, description: P0 可留空；MFA 开启后必填 }
+      responses:
+        "200":
+          description: "登录成功（Set-Cookie: objc_admin）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /admin/api/projects:
+    get:
+      operationId: adminListProjects
+      tags: [admin]
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ProjectStatus" } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, default: 20 } }
+      responses:
+        "200":
+          description: 项目（含草稿）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/AdminProjectSummary" }
+                      meta: { $ref: "#/components/schemas/MetaWithPaging" }
+    post:
+      operationId: adminCreateProject
+      tags: [admin]
+      description: 创建草稿。只落最小字段，其余在编辑器分步补齐。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, default_locale, title]
+              properties:
+                slug:
+                  type: string
+                  pattern: "^[a-z0-9][a-z0-9-]{1,62}$"
+                  description: 发布后不可变更
+                default_locale: { $ref: "#/components/schemas/Locale" }
+                title: { type: string, maxLength: 120 }
+                primary_category_id: { type: string, format: uuid }
+                forms:
+                  type: array
+                  items: { $ref: "#/components/schemas/ProjectForm" }
+      responses:
+        "201":
+          description: 草稿
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminProject" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /admin/api/projects/{id}:
+    get:
+      operationId: adminGetProject
+      tags: [admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 项目管理视图（含全部语言草稿与校验快照）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminProject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: adminUpdateProject
+      tags: [admin]
+      description: 部分更新。发布中的项目被修改会回到 draft 并写审计。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminProjectPatch" }
+      responses:
+        "200":
+          description: 更新后的项目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminProject" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /admin/api/projects/{id}/publish-check:
+    post:
+      operationId: adminPublishCheck
+      tags: [admin]
+      description: 执行 PS 规则校验。Admin 只展示结果，不实现规则。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 校验结果（不改变状态）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/PublishCheckResult" }
+
+  /admin/api/projects/{id}/publish:
+    post:
+      operationId: adminPublishProject
+      tags: [admin]
+      description: 正式发布。服务端重跑全量校验，有 block 项则拒绝（无强制发布入口）。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 已发布
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminProject" }
+        "409":
+          description: 存在阻断项
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+                  - type: object
+                    properties:
+                      error:
+                        type: object
+                        properties:
+                          violations:
+                            type: array
+                            items: { $ref: "#/components/schemas/Violation" }
+
+  /admin/api/projects/{id}/releases:
+    get:
+      operationId: adminListReleases
+      tags: [admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 全部版本（含草稿、产物、技术属性）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/AdminRelease" }
+
+    post:
+      operationId: adminCreateRelease
+      tags: [admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, toolchain, build_status, runtime_status]
+              properties:
+                version: { type: string, example: "1.0.0" }
+                build_number: { type: string }
+                channel: { type: string, enum: [stable, beta], default: stable }
+                toolchain:
+                  type: object
+                  additionalProperties: { type: string }
+                  example: { xcode: "26.1", swift: "6.2", min_os: "15.0" }
+                min_os_version: { type: string }
+                build_status: { $ref: "#/components/schemas/BuildStatus" }
+                runtime_status: { $ref: "#/components/schemas/RuntimeStatus" }
+                tags:
+                  type: array
+                  items: { type: string }
+                  description: 平台/语言/框架/环境标签 slug（版本级权威）
+      responses:
+        "201":
+          description: 草稿版本
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Release" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/api/uploads/presign:
+    post:
+      operationId: adminPresignUpload
+      tags: [admin]
+      description: 签发暂存区 PUT URL。两阶段上传第一步。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, size, sha256]
+              properties:
+                filename: { type: string }
+                size: { type: integer, minimum: 1 }
+                sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+                purpose: { type: string, enum: [artifact, media, evidence] }
+      responses:
+        "200":
+          description: 暂存凭证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [upload_id, upload_url, expires_in]
+                        properties:
+                          upload_id: { type: string }
+                          upload_url: { type: string, format: uri }
+                          expires_in: { type: integer }
+        "413": { description: 超出单文件上限 }
+  /admin/api/uploads/complete:
+    post:
+      operationId: adminCompleteUpload
+      tags: [admin]
+      description: |
+        服务端重算哈希 → 校验暂存对象 ETag 未被替换 → CopyObject 到内容地址 →
+        核对目标对象大小与元数据 → 记录 storage_version_id。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upload_id]
+              properties:
+                upload_id: { type: string }
+                release_id: { type: string, format: uuid }
+                kind: { type: string, enum: [source, binary, resource, docs] }
+      responses:
+        "201":
+          description: 产物已落库
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Artifact" }
+        "400":
+          description: 哈希不一致或暂存对象被替换
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /admin/api/projects/{id}/offers:
+    get:
+      operationId: adminListOffers
+      tags: [admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Offer 列表（含价格与交付清单）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/AdminOffer" }
+
+    post:
+      operationId: adminCreateOffer
+      tags: [admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, delivery_type, access_policy]
+              properties:
+                code: { type: string, example: free }
+                delivery_type: { $ref: "#/components/schemas/DeliveryType" }
+                access_policy: { $ref: "#/components/schemas/AccessPolicy" }
+                grant_scope: { $ref: "#/components/schemas/GrantScope" }
+                license_id: { type: string, format: uuid }
+                external_url: { type: string, format: uri }
+                prices:
+                  type: array
+                  items: { $ref: "#/components/schemas/OfferPriceInput" }
+      responses:
+        "201":
+          description: Offer
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Offer" }
+
+  /admin/api/offers/{id}/artifacts:
+    put:
+      operationId: adminSetOfferArtifacts
+      tags: [admin]
+      description: 全量替换某 Offer 的交付清单。不追溯影响已签发权益。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [artifact_ids]
+              properties:
+                artifact_ids:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 更新后的清单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { type: string, format: uuid }
+
+  /admin/api/projects/{id}/block-downloads:
+    post:
+      operationId: adminBlockDownloads
+      tags: [admin]
+      description: 项目级紧急封禁（PS-435）。含已购用户。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [blocked, reason]
+              properties:
+                blocked: { type: boolean }
+                reason: { type: string, minLength: 4 }
+      responses:
+        "200": { description: 已更新 }
+
+  /api/v1/media/{id}:
+    get:
+      operationId: getMedia
+      tags: [public]
+      security: []
+      summary: 已发布项目媒体的短时签名跳转（302）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "302": { description: 跳转到对象存储签名 URL }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/api/taxonomy:
+    get:
+      operationId: adminTaxonomy
+      tags: [admin]
+      summary: 分类与标签（编辑器选择器数据）
+      parameters:
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" } }
+      responses:
+        "200":
+          description: 分类 + 标签
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          categories:
+                            type: array
+                            items: { $ref: "#/components/schemas/TaxItem" }
+                          tags:
+                            type: array
+                            items: { $ref: "#/components/schemas/TaxItem" }
+
+  /admin/api/licenses:
+    get:
+      operationId: adminLicenses
+      tags: [admin]
+      summary: 可选的授权条款版本
+      responses:
+        "200":
+          description: 授权列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/AdminLicense" }
+
+  /admin/api/releases/{id}:
+    patch:
+      operationId: adminUpdateRelease
+      tags: [admin]
+      summary: 编辑草稿版本；已 seal 的版本拒绝（PS-202）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReleaseInput" }
+      responses:
+        "200": { description: 已更新 }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/api/releases/{id}/publish:
+    post:
+      operationId: adminPublishRelease
+      tags: [admin]
+      summary: 发布版本（seal + include_future 权益扇出）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: 已发布 }
+        "422": { description: 版本没有产物，不能发布" }
+
+  /admin/api/projects/{id}/media:
+    get:
+      operationId: adminListMedia
+      tags: [admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 媒体列表（含预览 URL）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/AdminMedia" }
+
+  /admin/api/projects/{id}/artifacts:
+    get:
+      operationId: adminListArtifacts
+      tags: [admin]
+      summary: 全部产物（交付清单选择器数据）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 产物列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/AdminArtifact" }
+
+  /admin/api/projects/{id}/preview:
+    get:
+      operationId: adminPreview
+      tags: [admin]
+      summary: 编辑器预览聚合数据（项目/版本/媒体/Offer）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: 预览数据" }
+
+components:
+  securitySchemes:
+    userSession:
+      type: apiKey
+      in: cookie
+      name: objc_session
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: objc_admin
+  responses:
+    BadRequest:
+      description: 参数错误
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Unauthorized:
+      description: 未认证或会话失效
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    NotFound:
+      description: 不存在或不可见
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Conflict:
+      description: 冲突（重复、状态不允许）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Gone:
+      description: 已结束（如 Offer 已关闭）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    TooManyRequests:
+      description: 触发限流
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    ValidationFailed:
+      description: 字段级校验失败
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  schemas:
+    Locale:
+      type: string
+      enum: [zh-Hans, en]
+      description: P0 支持的语言
+    ProjectStatus:
+      type: string
+      enum: [draft, in_review, rejected, published, delisted, archived]
+    SalesStatus:
+      type: string
+      enum: [not_for_sale, on_sale, suspended]
+    ProjectForm:
+      type: string
+      enum: [gui_app, game, cli, server, library, template, historical, unfinished]
+    Maturity:
+      type: string
+      enum: [concept, prototype, in_progress, usable, complete]
+    MaintenanceStatus:
+      type: string
+      enum: [unknown, active, low_activity, unmaintained, archived]
+    DevelopmentMethod:
+      type: string
+      enum: [handwritten, ai_assisted, ai_generated, mixed, unknown]
+    SourceOrigin:
+      type: string
+      enum: [self_authored, work_for_hire, licensed, open_source_derivative, third_party_resale]
+    BuildStatus:
+      type: string
+      enum: [unknown, passing, failing, partial]
+    RuntimeStatus:
+      type: string
+      enum: [unknown, running, not_running, partial]
+    MediaKind:
+      type: string
+      enum: [image, gif, video]
+    MediaPurpose:
+      type: string
+      enum: [live, historical, concept, technical, artwork]
+    DeliveryType:
+      type: string
+      enum: [source, binary, demo, repository, license]
+    AccessPolicy:
+      type: string
+      enum: [public, login, purchase]
+    GrantScope:
+      type: string
+      enum: [single_release, all_releases, include_future]
+    TagKind:
+      type: string
+      enum: [platform, language, framework, topic, environment]
+    VerificationKind:
+      type: string
+      enum: [static_scan, security_scan, dependency_scan, build, run]
+
+    Envelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: {}
+        meta: { $ref: "#/components/schemas/Meta" }
+    Meta:
+      type: object
+      required: [locale]
+      properties:
+        locale: { $ref: "#/components/schemas/Locale" }
+        is_fallback: { type: boolean, default: false }
+        request_id: { type: string }
+    MetaWithPaging:
+      allOf:
+        - $ref: "#/components/schemas/Meta"
+        - type: object
+          properties:
+            page: { type: integer }
+            page_size: { type: integer }
+            total: { type: integer }
+    ErrorEnvelope:
+      type: object
+      required: [error, meta]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: PROJECT_NOT_FOUND }
+            message: { type: string }
+            fields:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  code: { type: string }
+                  message: { type: string }
+            request_id: { type: string }
+        meta: { $ref: "#/components/schemas/Meta" }
+
+    User:
+      type: object
+      required: [id, email, display_name, locale]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        locale: { $ref: "#/components/schemas/Locale" }
+        email_verified: { type: boolean }
+        created_at: { type: string, format: date-time }
+    AdminUser:
+      type: object
+      required: [id, email, display_name, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        role: { type: string, enum: [super, ops, reviewer, finance] }
+
+    Category:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        parent_id: { type: string, nullable: true }
+        project_count: { type: integer }
+    Tag:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        kind: { $ref: "#/components/schemas/TagKind" }
+        name: { type: string }
+
+    ProjectSummary:
+      type: object
+      required: [id, slug, title, maintenance_status]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        tagline: { type: string }
+        cover_url: { type: string, nullable: true }
+        category: { $ref: "#/components/schemas/Category" }
+        forms:
+          type: array
+          items: { $ref: "#/components/schemas/ProjectForm" }
+        tags:
+          type: array
+          items: { $ref: "#/components/schemas/Tag" }
+        maturity: { $ref: "#/components/schemas/Maturity" }
+        maintenance_status: { $ref: "#/components/schemas/MaintenanceStatus" }
+        has_free_source: { type: boolean }
+        has_paid_source: { type: boolean }
+        has_demo: { type: boolean }
+        has_repo_link: { type: boolean }
+        latest_release: { $ref: "#/components/schemas/ReleaseBrief" }
+        published_at: { type: string, format: date-time }
+
+    ProjectDetail:
+      allOf:
+        - $ref: "#/components/schemas/ProjectSummary"
+        - type: object
+          required: [description_md, what_works_md, known_issues_md, offers, releases]
+          properties:
+            description_md: { type: string }
+            requirements_md: { type: string, nullable: true }
+            what_works_md: { type: string }
+            not_implemented_md: { type: string, nullable: true }
+            known_issues_md: { type: string }
+            completion_note_md: { type: string, nullable: true }
+            development_method: { $ref: "#/components/schemas/DevelopmentMethod" }
+            source_origin: { $ref: "#/components/schemas/SourceOrigin" }
+            source_origin_note: { type: string, nullable: true }
+            license_note: { type: string, nullable: true }
+            download_blocked: { type: boolean }
+            download_blocked_reason: { type: string, nullable: true }
+            media:
+              type: array
+              items: { $ref: "#/components/schemas/Media" }
+            offers:
+              type: array
+              items: { $ref: "#/components/schemas/Offer" }
+            releases:
+              type: array
+              items: { $ref: "#/components/schemas/Release" }
+
+    Media:
+      type: object
+      required: [id, kind, purpose, url]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        purpose: { $ref: "#/components/schemas/MediaPurpose" }
+        url: { type: string }
+        width: { type: integer, nullable: true }
+        height: { type: integer, nullable: true }
+        caption: { type: string, nullable: true }
+        release_id: { type: string, format: uuid, nullable: true }
+        is_primary: { type: boolean }
+
+    Offer:
+      type: object
+      required: [id, code, delivery_type, access_policy, grant_scope]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        delivery_type: { $ref: "#/components/schemas/DeliveryType" }
+        access_policy: { $ref: "#/components/schemas/AccessPolicy" }
+        grant_scope: { $ref: "#/components/schemas/GrantScope" }
+        external_url: { type: string, nullable: true }
+        prices:
+          type: array
+          items: { $ref: "#/components/schemas/OfferPrice" }
+        license:
+          allOf: [{ $ref: "#/components/schemas/LicenseVersion" }]
+          nullable: true
+        artifact_count: { type: integer, description: 交付清单条目数 }
+    OfferPrice:
+      type: object
+      properties:
+        currency: { type: string, example: CNY }
+        amount_minor: { type: integer }
+        compare_at_minor: { type: integer, nullable: true }
+    OfferPriceInput:
+      type: object
+      required: [currency, amount_minor]
+      properties:
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        amount_minor: { type: integer, minimum: 0 }
+        compare_at_minor: { type: integer, nullable: true }
+    LicenseVersion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        version: { type: string }
+        name: { type: string }
+        seats: { type: integer, nullable: true }
+        resale_allowed: { type: boolean }
+        redistribution_allowed: { type: boolean }
+        terms_hash: { type: string }
+        summary_md: { type: string }
+
+    ReleaseBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: string }
+        released_at: { type: string, format: date-time, nullable: true }
+        display_level: { type: string, enum: [L0, L1, L2, L3] }
+    Release:
+      allOf:
+        - $ref: "#/components/schemas/ReleaseBrief"
+        - type: object
+          properties:
+            build_number: { type: string, nullable: true }
+            channel: { type: string, enum: [stable, beta] }
+            status: { type: string, enum: [draft, published, unlisted] }
+            download_status: { type: string, enum: [enabled, disabled] }
+            build_status: { $ref: "#/components/schemas/BuildStatus" }
+            runtime_status: { $ref: "#/components/schemas/RuntimeStatus" }
+            toolchain:
+              type: object
+              additionalProperties: { type: string }
+            min_os_version: { type: string, nullable: true }
+            notes_md: { type: string }
+            known_issues_md: { type: string, nullable: true }
+            tags:
+              type: array
+              items: { $ref: "#/components/schemas/Tag" }
+            artifacts:
+              type: array
+              items: { $ref: "#/components/schemas/ArtifactBrief" }
+            verification: { $ref: "#/components/schemas/VerificationView" }
+
+    VerificationView:
+      type: object
+      description: 三维度并列展示的数据，禁止压成一个字段
+      properties:
+        display_level: { type: string, enum: [L0, L1, L2, L3] }
+        latest_build:
+          type: object
+          nullable: true
+          properties:
+            result: { type: string, enum: [pass, fail, unknown, skipped] }
+            at: { type: string, format: date-time }
+            environment:
+              type: object
+              additionalProperties: { type: string }
+        latest_run:
+          type: object
+          nullable: true
+          properties:
+            result: { type: string, enum: [pass, fail, unknown, skipped] }
+            at: { type: string, format: date-time }
+        historical_build_pass_envs:
+          type: array
+          items:
+            type: object
+            additionalProperties: { type: string }
+        first_build_pass_at: { type: string, format: date-time, nullable: true }
+        is_stale: { type: boolean, description: 超过 verification.stale_days，仅提示不清零 }
+
+    ArtifactBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [source, binary, resource, docs] }
+        filename: { type: string }
+        bytes: { type: integer }
+        sha256: { type: string }
+    Artifact:
+      allOf:
+        - $ref: "#/components/schemas/ArtifactBrief"
+        - type: object
+          properties:
+            release_id: { type: string, format: uuid }
+            storage_key: { type: string }
+            storage_version_id: { type: string, nullable: true }
+            created_at: { type: string, format: date-time }
+
+    Entitlement:
+      type: object
+      required: [id, project_id, offer_id, scope, status]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        offer_id: { type: string, format: uuid }
+        release_id: { type: string, format: uuid, nullable: true }
+        scope: { $ref: "#/components/schemas/GrantScope" }
+        status: { type: string, enum: [active, expired, revoked] }
+        source: { type: string, enum: [free, purchase, grant, import] }
+        granted_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time, nullable: true }
+        license: { $ref: "#/components/schemas/LicenseVersion" }
+        artifact_count: { type: integer, description: 快照内文件数 }
+    LibraryItem:
+      type: object
+      required: [entitlement, project]
+      properties:
+        entitlement: { $ref: "#/components/schemas/Entitlement" }
+        project: { $ref: "#/components/schemas/ProjectSummary" }
+        download_state:
+          type: string
+          enum: [available, project_delisted, release_disabled, blocked]
+        artifacts:
+          type: array
+          items: { $ref: "#/components/schemas/ArtifactBrief" }
+
+    AdminProjectSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/ProjectStatus" }
+        sales_status: { $ref: "#/components/schemas/SalesStatus" }
+        block_count: { type: integer }
+        warn_count: { type: integer }
+        updated_at: { type: string, format: date-time }
+    AdminProject:
+      allOf:
+        - $ref: "#/components/schemas/AdminProjectSummary"
+        - type: object
+          properties:
+            default_locale: { $ref: "#/components/schemas/Locale" }
+            primary_category_id: { type: string, format: uuid, nullable: true }
+            forms:
+              type: array
+              items: { $ref: "#/components/schemas/ProjectForm" }
+            maturity: { $ref: "#/components/schemas/Maturity" }
+            maintenance_status: { $ref: "#/components/schemas/MaintenanceStatus" }
+            development_method: { $ref: "#/components/schemas/DevelopmentMethod" }
+            source_origin: { $ref: "#/components/schemas/SourceOrigin" }
+            source_origin_note: { type: string, nullable: true }
+            license_note: { type: string, nullable: true }
+            translations:
+              type: array
+              items:
+                type: object
+                properties:
+                  locale: { $ref: "#/components/schemas/Locale" }
+                  title: { type: string }
+                  tagline: { type: string, nullable: true }
+                  description_md: { type: string, nullable: true }
+                  requirements_md: { type: string, nullable: true }
+                  what_works_md: { type: string, nullable: true }
+                  not_implemented_md: { type: string, nullable: true }
+                  known_issues_md: { type: string, nullable: true }
+                  completion_note_md: { type: string, nullable: true }
+                  is_machine_translated: { type: boolean }
+            download_blocked: { type: boolean }
+            download_blocked_reason: { type: string, nullable: true }
+            last_check: { $ref: "#/components/schemas/PublishCheckResult" }
+    AdminProjectPatch:
+      type: object
+      properties:
+        primary_category_id: { type: string, format: uuid, nullable: true }
+        forms:
+          type: array
+          items: { $ref: "#/components/schemas/ProjectForm" }
+        maturity: { $ref: "#/components/schemas/Maturity" }
+        maintenance_status: { $ref: "#/components/schemas/MaintenanceStatus" }
+        development_method: { $ref: "#/components/schemas/DevelopmentMethod" }
+        source_origin: { $ref: "#/components/schemas/SourceOrigin" }
+        source_origin_note: { type: string, nullable: true }
+        license_note: { type: string, nullable: true }
+        translations:
+          type: array
+          items:
+            type: object
+            required: [locale, title]
+            properties:
+              locale: { $ref: "#/components/schemas/Locale" }
+              title: { type: string }
+              tagline: { type: string, nullable: true }
+              description_md: { type: string, nullable: true }
+              requirements_md: { type: string, nullable: true }
+              what_works_md: { type: string, nullable: true }
+              not_implemented_md: { type: string, nullable: true }
+              known_issues_md: { type: string, nullable: true }
+              completion_note_md: { type: string, nullable: true }
+              is_machine_translated: { type: boolean }
+
+    TaxItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        kind: { type: string }
+    AdminLicense:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        license_id: { type: string, format: uuid }
+        code: { type: string }
+        version: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        seats: { type: integer, nullable: true }
+        resale_allowed: { type: boolean }
+        redistribution_allowed: { type: boolean }
+    AdminMedia:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        purpose: { $ref: "#/components/schemas/MediaPurpose" }
+        storage_key: { type: string }
+        mime: { type: string }
+        bytes: { type: integer }
+        width: { type: integer, nullable: true }
+        height: { type: integer, nullable: true }
+        caption: { type: string, nullable: true }
+        is_primary: { type: boolean }
+        url: { type: string, description: 短时签名预览地址 }
+    AdminArtifact:
+      allOf:
+        - $ref: "#/components/schemas/ArtifactBrief"
+        - type: object
+          properties:
+            release_id: { type: string, format: uuid }
+            release_version: { type: string }
+            storage_key: { type: string }
+            storage_version_id: { type: string, nullable: true }
+    AdminOffer:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        delivery_type: { $ref: "#/components/schemas/DeliveryType" }
+        access_policy: { $ref: "#/components/schemas/AccessPolicy" }
+        grant_scope: { $ref: "#/components/schemas/GrantScope" }
+        license_id: { type: string, format: uuid, nullable: true }
+        license_name: { type: string, nullable: true }
+        external_url: { type: string, nullable: true }
+        is_active: { type: boolean }
+        prices:
+          type: array
+          items: { $ref: "#/components/schemas/OfferPriceInput" }
+        artifact_ids:
+          type: array
+          items: { type: string, format: uuid }
+    ReleaseInput:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+        build_number: { type: string }
+        channel: { type: string, enum: [stable, beta] }
+        toolchain:
+          type: object
+          additionalProperties: { type: string }
+        min_os_version: { type: string }
+        build_status: { $ref: "#/components/schemas/BuildStatus" }
+        runtime_status: { $ref: "#/components/schemas/RuntimeStatus" }
+        tag_slugs:
+          type: array
+          items: { type: string }
+        notes_md: { type: string }
+        known_issues_md: { type: string }
+        install_md: { type: string }
+    AdminRelease:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: string }
+        build_number: { type: string, nullable: true }
+        channel: { type: string }
+        status: { type: string }
+        download_status: { type: string }
+        build_status: { $ref: "#/components/schemas/BuildStatus" }
+        runtime_status: { $ref: "#/components/schemas/RuntimeStatus" }
+        toolchain:
+          type: object
+          additionalProperties: { type: string }
+        min_os_version: { type: string, nullable: true }
+        sealed: { type: boolean }
+        artifact_count: { type: integer }
+        bytes_total: { type: integer }
+        notes_md: { type: string }
+        known_issues_md: { type: string, nullable: true }
+        install_md: { type: string, nullable: true }
+        tag_slugs:
+          type: array
+          items: { type: string }
+        released_at: { type: string, nullable: true }
+        artifacts:
+          type: array
+          items: { $ref: "#/components/schemas/AdminArtifact" }
+
+    Violation:
+      type: object
+      required: [code, severity, message]
+      properties:
+        code: { type: string, example: PS-130 }
+        severity: { type: string, enum: [block, warn, info] }
+        field: { type: string, example: "translations[zh-Hans].known_issues_md" }
+        message: { type: string }
+        hint: { type: string }
+    PublishCheckResult:
+      type: object
+      properties:
+        block_count: { type: integer }
+        warn_count: { type: integer }
+        violations:
+          type: array
+          items: { $ref: "#/components/schemas/Violation" }
+        checked_at: { type: string, format: date-time }
+
+security:
+  - userSession: []

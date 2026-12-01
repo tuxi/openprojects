@@ -1,0 +1,517 @@
+import Link from "next/link";
+import { ClaimButton } from "@/components/ClaimButton";
+import { MediaGallery } from "@/components/MediaGallery";
+import type { Offer, ProjectDetail, Release } from "@/lib/api";
+import { getDict, lex, orderTags } from "@/lib/i18n";
+
+const fmtDate = (d?: string | null) => (d ? d.slice(0, 10) : "—");
+
+const CURRENCY: Record<string, string> = { CNY: "¥", USD: "$", EUR: "€", JPY: "¥" };
+
+function priceText(o: Offer, d: ReturnType<typeof getDict>["detail"]): string {
+  if (o.access_policy === "purchase") {
+    const p = o.prices[0];
+    if (!p) return "—";
+    return `${CURRENCY[p.currency] ?? p.currency + " "}${(p.amount_minor / 100).toFixed(0)}`;
+  }
+  return o.access_policy === "login" ? d.priceLogin : d.pricePublic;
+}
+
+function fmtBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${n} B`;
+}
+
+const PURPOSE_RANK: Record<string, number> = { live: 0, historical: 1, technical: 2, concept: 3, artwork: 4 };
+
+/**
+ * 项目详情的唯一渲染实现：线上详情页与 Admin 草稿预览共用。
+ * 预览走 /[locale]/preview/[token]（iframe 嵌在编辑器里），因此这里的样式改动会同时生效。
+ */
+export function ProjectDetailView({
+  project,
+  locale,
+  isFallback,
+  banner,
+  previewToken,
+}: {
+  project: ProjectDetail;
+  locale: string;
+  isFallback: boolean;
+  /** 预览态在标题上方插一条提示，线上不传 */
+  banner?: React.ReactNode;
+  /** 草稿预览令牌：媒体走带令牌的地址，领取按钮禁用 */
+  previewToken?: string;
+}) {
+  const t = getDict(locale);
+  const l = lex(locale);
+  const d = t.detail;
+
+  const gallery = [...project.media]
+    .filter((m) => m.purpose !== "artwork")
+    .sort((a, b) => (PURPOSE_RANK[a.purpose] ?? 9) - (PURPOSE_RANK[b.purpose] ?? 9));
+  const items = gallery.length > 0 ? gallery : project.media.slice(0, 1);
+  const versions: Record<string, string> = {};
+  for (const r of project.releases) versions[r.id] = r.version;
+
+  const latest = project.releases[0];
+  const level = latest?.display_level ?? "L0";
+  const toolTags = orderTags(project.tags);
+  // 首屏只回答「是什么平台上的东西」，语言/框架留给技术规格
+  const platforms = toolTags.filter((tag) => tag.kind === "platform").map((tag) => tag.name);
+  const forms = project.forms.map((f) => l.form[f] ?? f);
+  const hasHistorical = project.media.some((m) => m.purpose === "historical");
+  const oldest = project.releases[project.releases.length - 1];
+  const envText = Object.entries(oldest?.toolchain ?? {})
+    .map(([k, v]) => `${k} ${v}`)
+    .join(" · ");
+
+  // 提示条按事实生成，没有的事实不编（原环境没记录就写没记录）
+  const notices: { label: string; text: string }[] = [];
+  if (project.maintenance_status === "unmaintained" || project.maintenance_status === "archived") {
+    notices.push({
+      label: d.unmaintained,
+      text: `${
+        latest?.released_at ? `最后更新 ${fmtDate(latest.released_at)} · ` : ""
+      }可能无法在最新环境运行，使用前请先看已知问题`,
+    });
+  }
+  if (hasHistorical && project.forms.includes("historical")) {
+    notices.push({
+      label: d.historicalNote,
+      text: envText
+        ? `原环境 ${envText}，当前环境可能无法直接构建`
+        : "原环境未在版本信息中登记，详见展示资料",
+    });
+  }
+  if (project.download_blocked) {
+    notices.push({ label: d.blocked, text: project.download_blocked_reason ?? "平台正在核查" });
+  }
+
+  return (
+    <article className="flex flex-col gap-6">
+      {banner}
+      <nav className="flex flex-wrap items-center gap-2 text-[11px] text-ink-400">
+        <Link href={`/${locale}`} className="hover:text-ink-900">
+          ← {t.back}
+        </Link>
+        {project.category ? (
+          <>
+            <span className="text-ink-200">/</span>
+            <Link href={`/${locale}?category=${project.category.slug}`} className="hover:text-ink-900">
+              {project.category.name}
+            </Link>
+          </>
+        ) : null}
+        <span className="mono ml-auto text-ink-300">/{project.slug}</span>
+      </nav>
+
+      <header className="border-b border-ink-200 pb-5">
+        {isFallback ? (
+          <p className="mb-2 border-l-2 border-ink-300 bg-white px-3 py-1.5 text-[11.5px] leading-5 text-ink-500">
+            {t.languageNotice}
+          </p>
+        ) : null}
+        <h1 className="text-[26px] font-medium leading-tight tracking-tight text-ink-900">{project.title}</h1>
+        {project.tagline ? (
+          <p className="mt-1 max-w-2xl text-[13px] leading-6 text-ink-600">{project.tagline}</p>
+        ) : null}
+
+        <dl className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-ink-600">
+          {forms.length > 0 ? (
+            <div className="flex gap-1">
+              <dt className="text-ink-400">{t.groups.form}</dt>
+              <dd>{forms.join(" / ")}</dd>
+            </div>
+          ) : null}
+          {platforms.length > 0 ? (
+            <div className="flex gap-1">
+              <dt className="text-ink-400">{t.groups.platform}</dt>
+              <dd>{platforms.join(" · ")}</dd>
+            </div>
+          ) : null}
+          <div className="flex gap-1">
+            <dt className="text-ink-400">{t.maturity}</dt>
+            <dd>{l.maturity[project.maturity] ?? project.maturity}</dd>
+          </div>
+          <div className="flex items-center gap-1">
+            <dt className="text-ink-400">{t.maintenance}</dt>
+            <dd className="flex items-center gap-1">
+              <span
+                className={`h-1.5 w-1.5 ${
+                  project.maintenance_status === "active"
+                    ? "bg-accent-500"
+                    : project.maintenance_status === "low_activity"
+                      ? "bg-ink-400"
+                      : "bg-ink-300"
+                }`}
+              />
+              {l.maintenance[project.maintenance_status] ?? project.maintenance_status}
+            </dd>
+          </div>
+        </dl>
+
+        {notices.length > 0 ? (
+          <div className="mt-3 border border-ink-200 bg-white">
+            {notices.map((n) => (
+              <div
+                key={n.label}
+                className="flex gap-3 border-b border-ink-100 px-3 py-1.5 text-[11.5px] leading-5 last:border-b-0"
+              >
+                <span className="w-[86px] shrink-0 text-[10px] uppercase tracking-[0.1em] text-ink-400">
+                  {n.label}
+                </span>
+                <span className="text-ink-600">{n.text}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </header>
+
+      {/* 显式网格：桌面左内容右信息栏；手机按「资料 → 获取 → 说明 → 版本 → 规格 → 真实性」排 */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_296px] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-7">
+          <section>
+            <SectionTitle>
+              {d.gallery} · {items.length}
+            </SectionTitle>
+            <MediaGallery
+              items={items.map((m) => ({
+                id: m.id,
+                purpose: m.purpose,
+                caption: m.caption,
+                width: m.width,
+                height: m.height,
+                release_id: m.release_id,
+              }))}
+              purposeLabels={l.purpose}
+              noMedia={d.noMedia}
+              versions={versions}
+              zoomLabel={d.zoom}
+              previewToken={previewToken}
+            />
+          </section>
+
+          {/* 手机端：获取入口紧跟资料，不让人滚到底才能领取 */}
+          <div className="lg:hidden">
+            <OffersCard offers={project.offers} locale={locale} t={t} d={d} preview={!!previewToken} />
+          </div>
+
+          <section className="flex flex-col gap-5">
+            <Block title={d.about} body={project.description_md} />
+            <Block title={t.whatWorks} body={project.what_works_md} />
+            {project.not_implemented_md ? (
+              <Block title={t.notImplemented} body={project.not_implemented_md} />
+            ) : null}
+            {project.completion_note_md ? (
+              <Block title={`${t.maturity}说明`} body={project.completion_note_md} />
+            ) : null}
+            <Block title={t.knownIssues} body={project.known_issues_md} tone="warn" />
+          </section>
+
+          {project.releases.length > 0 ? (
+            <section>
+              <SectionTitle>
+                {t.releases} · {project.releases.length}
+              </SectionTitle>
+
+              <div className="border border-ink-200 bg-white">
+                {project.releases.map((r, i) => (
+                  <ReleaseRow key={r.id} r={r} open={i === 0} t={t} l={l} />
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4">
+          <div className="hidden lg:block">
+            <OffersCard offers={project.offers} locale={locale} t={t} d={d} preview={!!previewToken} />
+          </div>
+
+          {/* 有版本时手机端隐藏：版本展开区里已经有一份规格，重复展示只是噪音 */}
+          <section
+            className={`border border-ink-200 bg-white ${
+              project.releases.length > 0 ? "hidden lg:block" : ""
+            }`}
+          >
+            <SectionTitle boxed>{d.specsLatest}</SectionTitle>
+            <div className="flex flex-col gap-1 px-3 py-2.5 text-[11px] leading-5 text-ink-600">
+              {latest ? (
+                <>
+                  <Row k={d.versionKey} v={`v${latest.version}`} mono />
+                  <Row k={d.released} v={fmtDate(latest.released_at)} mono />
+                  {Object.entries(latest.toolchain ?? {}).map(([k, v]) => (
+                    <Row key={k} k={k} v={String(v)} mono />
+                  ))}
+                  {latest.min_os_version ? <Row k="min OS" v={latest.min_os_version} mono /> : null}
+                  <Row k={t.buildDeclared} v={l.build[latest.build_status] ?? latest.build_status} />
+                  <Row k={t.runtimeDeclared} v={l.runtime[latest.runtime_status] ?? latest.runtime_status} />
+                </>
+              ) : (
+                <span className="text-ink-400">{d.noVersion}</span>
+              )}
+              {toolTags.length > 0 ? (
+                <div className="mt-1 flex flex-wrap gap-1 border-t border-ink-100 pt-2">
+                  {toolTags.map((tag) => (
+                    <span key={tag.id} className="tag">
+                      {tag.name}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </section>
+
+          <section className="border border-ink-200 bg-white">
+            <SectionTitle boxed>{t.truth}</SectionTitle>
+            <div className="flex flex-col gap-1.5 px-3 py-2.5 text-[10.5px] leading-4 text-ink-600">
+              {latest ? <VerificationFacts r={latest} t={t} d={d} l={l} /> : null}
+              <p className="border-t border-ink-100 pt-1.5">{d.truth1}</p>
+              <p>{d.truth2}</p>
+              {project.source_origin_note ? <p>权属：{project.source_origin_note}</p> : null}
+              {project.license_note ? <p>依赖说明：{project.license_note}</p> : null}
+            </div>
+          </section>
+        </aside>
+      </div>
+    </article>
+  );
+}
+
+function SectionTitle({ children, boxed }: { children: React.ReactNode; boxed?: boolean }) {
+  return (
+    <h2
+      className={`text-[11px] uppercase tracking-[0.14em] text-ink-400 ${
+        boxed ? "border-b border-ink-200 px-3 py-2" : "mb-2"
+      }`}
+    >
+      {children}
+    </h2>
+  );
+}
+
+function Row({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="shrink-0 text-ink-400">{k}</span>
+      <span className={`truncate text-right ${mono ? "mono" : ""}`}>{v}</span>
+    </div>
+  );
+}
+
+function VerificationFacts({
+  r,
+  t,
+  d,
+  l,
+}: {
+  r: Release;
+  t: ReturnType<typeof getDict>;
+  d: ReturnType<typeof getDict>["detail"];
+  l: ReturnType<typeof lex>;
+}) {
+  const v = r.verification;
+  const env = Object.entries(v?.latest_build?.environment ?? {})
+    .map(([k, val]) => `${k} ${String(val)}`)
+    .slice(0, 2)
+    .join(" · ");
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span>
+        <span className="text-ink-400">{d.declared}</span> · {l.build[r.build_status] ?? r.build_status} /{" "}
+        {l.runtime[r.runtime_status] ?? r.runtime_status}
+      </span>
+      <span>
+        <span className="text-ink-400">{d.platformVerified}</span> ·{" "}
+        {!v || v.display_level === "L0" ? (
+          t.unverifiedShort
+        ) : (
+          <>
+            {l.level[v.display_level] ?? v.display_level}
+            {v.latest_build ? ` · ${env || "—"} · ${fmtDate(v.latest_build.at)}` : ""}
+            {v.is_stale ? ` · ${t.stale}` : ""}
+          </>
+        )}
+      </span>
+      {v && v.historical_build_pass_envs.length > 0 ? (
+        <span>
+          <span className="text-ink-400">{d.historicalPass}</span> · {v.historical_build_pass_envs.length}{" "}
+          {d.envUnit} · {d.firstPass} {fmtDate(v.first_build_pass_at)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function ReleaseRow({
+  r,
+  open,
+  t,
+  l,
+}: {
+  r: Release;
+  open: boolean;
+  t: ReturnType<typeof getDict>;
+  l: ReturnType<typeof lex>;
+}) {
+  const d = t.detail;
+  const level = r.display_level;
+
+  return (
+    <details open={open} className="group border-b border-ink-200 last:border-b-0">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 hover:bg-ink-50">
+        <span className="mono text-[12.5px] text-ink-900">v{r.version}</span>
+        {r.channel === "beta" ? <span className="tag">beta</span> : null}
+        <span className="text-[11px] text-ink-400">{fmtDate(r.released_at)}</span>
+        <span className="text-[11px] text-ink-400">
+          {r.artifacts.length} {d.files}
+        </span>
+        <span className="ml-auto flex items-center gap-2 text-[10.5px] text-ink-400">
+          <span className={level === "L0" ? "" : "text-ink-900"}>{l.level[level] ?? level}</span>
+          <span className="text-ink-300 group-open:hidden">＋</span>
+          <span className="hidden text-ink-300 group-open:inline">－</span>
+        </span>
+      </summary>
+
+      <div className="flex flex-col gap-3 border-t border-ink-100 bg-ink-50/60 px-3 py-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-0.5 text-[11px] leading-5 text-ink-600">
+            <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{t.specs}</span>
+            {Object.entries(r.toolchain ?? {}).map(([k, v]) => (
+              <Row key={k} k={k} v={String(v)} mono />
+            ))}
+            {r.min_os_version ? <Row k="min OS" v={r.min_os_version} mono /> : null}
+          </div>
+
+          <div className="flex flex-col gap-0.5 text-[11px] leading-5 text-ink-600">
+            <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{t.truth}</span>
+            <VerificationFacts r={r} t={t} d={d} l={l} />
+          </div>
+        </div>
+
+        {r.artifacts.length > 0 ? (
+          <details className="border-t border-ink-200 pt-2 text-[11px] leading-5 text-ink-600">
+            <summary className="flex cursor-pointer list-none items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{d.files}</span>
+              <span className="text-ink-800">
+                {r.artifacts.map((a) => a.filename).join("、")}
+              </span>
+              <span className="text-ink-400">
+                {fmtBytes(r.artifacts.reduce((n, a) => n + a.bytes, 0))}
+              </span>
+              <span className="ml-auto text-[10px] text-ink-400 underline">{d.fileDetail}</span>
+            </summary>
+            <div className="mt-1 flex flex-col gap-1">
+              {r.artifacts.map((a) => (
+                <div key={a.id} className="grid grid-cols-1 gap-x-3 text-[10.5px] text-ink-500 sm:grid-cols-[1fr_auto]">
+                  <span className="mono break-all text-ink-700">{a.filename}</span>
+                  <span className="text-ink-400">{fmtBytes(a.bytes)}</span>
+                  <span className="mono break-all text-ink-300 sm:col-span-2">sha256 {a.sha256}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        ) : null}
+
+        {r.notes_md ? (
+          <div className="border-t border-ink-200 pt-2 text-[11.5px] leading-5 text-ink-600">
+            <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{d.versionNotes}</span>
+            <p className="mt-0.5 whitespace-pre-wrap">{r.notes_md}</p>
+          </div>
+        ) : null}
+        {r.known_issues_md ? (
+          <div className="text-[11.5px] leading-5 text-accent-600">
+            <span className="text-[10px] uppercase tracking-[0.12em]">{t.knownIssues}</span>
+            <p className="mt-0.5 whitespace-pre-wrap text-ink-600">{r.known_issues_md}</p>
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
+function Block({ title, body, tone }: { title: string; body?: string | null; tone?: "warn" }) {
+  return (
+    <section>
+      <SectionTitle>{title}</SectionTitle>
+      <div
+        className={`whitespace-pre-wrap border-l-2 pl-3 text-[13px] leading-6 ${
+          tone === "warn" ? "border-accent-500 text-ink-800" : "border-ink-200 text-ink-800"
+        }`}
+      >
+        {body && body.trim() ? body : "—"}
+      </div>
+    </section>
+  );
+}
+
+/** 获取入口。桌面在右栏，手机紧跟在展示资料之后，所以两处复用同一个组件。 */
+function OffersCard({
+  offers,
+  locale,
+  t,
+  d,
+  preview,
+}: {
+  offers: Offer[];
+  locale: string;
+  t: ReturnType<typeof getDict>;
+  d: ReturnType<typeof getDict>["detail"];
+  preview?: boolean;
+}) {
+  return (
+    <section className="border border-ink-200 bg-white">
+      <SectionTitle boxed>{t.offers}</SectionTitle>
+      {offers.length === 0 ? (
+        <p className="px-3 py-6 text-center text-[12px] text-ink-400">{t.showOnly}</p>
+      ) : (
+        <ul>
+          {offers.map((o) => (
+            <li key={o.id} className="border-b border-ink-200 px-3 py-2.5 last:border-b-0">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[12.5px] text-ink-900">{d.delivery[o.delivery_type] ?? o.delivery_type}</span>
+                <span className="mono text-[12px] text-ink-900">{priceText(o, d)}</span>
+              </div>
+              <p className="mt-0.5 text-[10.5px] leading-4 text-ink-400">
+                {d.scope[o.grant_scope] ?? o.grant_scope} · {d.fileUnit(o.artifact_count)}
+                {o.license ? ` · ${o.license.name} ${o.license.version}` : ""}
+              </p>
+              {preview ? (
+                <button
+                  type="button"
+                  disabled
+                  className="mt-2 w-full cursor-not-allowed border border-ink-200 bg-ink-50 px-2 py-1.5 text-[12px] text-ink-400"
+                >
+                  预览态不可领取
+                </button>
+              ) : o.access_policy === "login" ? (
+                <ClaimButton offerId={o.id} locale={locale} label={t.getFree} />
+              ) : o.access_policy === "public" && o.external_url ? (
+                <a
+                  href={o.external_url}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="mt-2 block w-full border border-ink-900 bg-ink-900 px-2 py-1.5 text-center text-[12px] text-white hover:bg-ink-800"
+                >
+                  {d.openLink}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title={t.notWired}
+                  className="mt-2 w-full cursor-not-allowed border border-ink-200 bg-ink-50 px-2 py-1.5 text-[12px] text-ink-400"
+                >
+                  {o.access_policy === "purchase" ? t.purchase : "—"}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
