@@ -10,7 +10,10 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "@objc/api-client": ["../packages/api-client/src/index.ts"]
+    }
   },
   "include": ["src", "vite.config.ts"]
 }

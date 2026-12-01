@@ -16,12 +16,12 @@ import {
   Typography,
   message,
 } from "antd";
-import { ApiError, api, type AdminProject } from "./api";
+import { ApiError, api, type AdminProjectSummary, type AdminUser } from "./api";
 import { Editor } from "./Editor";
 
 const { Header, Sider, Content } = Layout;
 
-type Session = { id: string; email: string; display_name: string; role: string };
+type Session = AdminUser;
 
 const FORM_OPTIONS = [
   { value: "gui_app", label: "GUI 应用" },
@@ -135,7 +135,7 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
 }
 
 function ProjectList({ onOpen }: { onOpen: (id: string) => void }) {
-  const [rows, setRows] = useState<AdminProject[]>([]);
+  const [rows, setRows] = useState<AdminProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();

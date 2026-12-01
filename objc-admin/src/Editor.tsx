@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -69,8 +69,10 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const reload = async () => {
+  const reload = useCallback(async () => {
     try {
       const [proj, tax, ls, rs, ms, os, as] = await Promise.all([
         api.getProject(projectId),
@@ -89,20 +91,43 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
       setMedia(ms);
       setOffers(os);
       setArts(as);
+      setLoadError(null);
+      setDirty(false);
     } catch (e) {
-      message.error(err(e));
+      const msg = err(e);
+      setLoadError(msg);
+      message.error(msg);
     }
-  };
+  }, [projectId]);
 
   useEffect(() => {
     void reload();
-  }, [projectId]);
+  }, [reload]);
 
   const zh = useMemo(() => p?.translations?.find((t) => t.locale === (p.default_locale ?? "zh-Hans")), [p]);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [blockReason, setBlockReason] = useState("");
+  const [licenseView, setLicenseView] = useState<License | null>(null);
 
-  if (!p) return <Card loading />;
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
+
+  if (!p) {
+    return loadError ? (
+      <Alert type="error" showIcon message="项目读取失败" description={loadError} />
+    ) : (
+      <Card loading />
+    );
+  }
 
   const openPreview = async () => {
     setBusy(true);
@@ -141,9 +166,65 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
           block_count: e.violations.filter((v) => v.severity === "block").length,
           warn_count: e.violations.filter((v) => v.severity === "warn").length,
           violations: e.violations,
+          checked_at: new Date().toISOString(),
         });
         setStep(8);
       }
+      message.error(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeSalesStatus = async (salesStatus: string) => {
+    setBusy(true);
+    try {
+      await api.setSalesStatus(projectId, { sales_status: salesStatus as "not_for_sale" | "on_sale" | "suspended" });
+      message.success("销售状态已更新");
+      await reload();
+    } catch (e) {
+      message.error(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doDelist = () => {
+    Modal.confirm({
+      title: "下架该项目？",
+      content: "下架后不再出现在公开发现与详情页；已有权益仍可下载。重新上架需要再次通过发布校验。",
+      okText: "下架",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        setBusy(true);
+        try {
+          await api.delist(projectId);
+          message.success("已下架");
+          await reload();
+        } catch (e) {
+          message.error(err(e));
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  const submitBlock = async () => {
+    const blocking = !p.download_blocked;
+    if (blocking && blockReason.trim().length < 4) {
+      message.warning("请填写至少 4 个字符的原因");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.blockDownloads(projectId, { blocked: blocking, reason: blocking ? blockReason.trim() : "" });
+      message.success(blocking ? "已禁止下载" : "已恢复下载");
+      setBlockOpen(false);
+      setBlockReason("");
+      await reload();
+    } catch (e) {
       message.error(err(e));
     } finally {
       setBusy(false);
@@ -176,14 +257,21 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
           offers={offers}
           check={check}
           busy={busy}
+          dirty={dirty}
           onCheck={runCheck}
           onPublish={doPublish}
+          onSalesStatus={changeSalesStatus}
+          onDelist={doDelist}
+          onBlock={() => {
+            setBlockReason("");
+            setBlockOpen(true);
+          }}
           onJump={setStep}
           onPreview={openPreview}
         />
 
-        {step === 0 ? <BasicStep p={p} cats={cats} tags={tags} onSaved={reload} /> : null}
-        {step === 1 ? <ContentStep p={p} zh={zh} onSaved={reload} /> : null}
+        {step === 0 ? <BasicStep p={p} cats={cats} tags={tags} onSaved={reload} onDirty={() => setDirty(true)} /> : null}
+        {step === 1 ? <ContentStep p={p} zh={zh} onSaved={reload} onDirty={() => setDirty(true)} /> : null}
         {step === 2 ? (
           <Card size="small" title="技术规格（版本级）">
             <Alert
@@ -213,6 +301,14 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
                 { title: "版本", dataIndex: "version" },
                 { title: "类型", dataIndex: "kind" },
                 { title: "可转售", dataIndex: "resale_allowed", render: (v) => (v ? "是" : "否") },
+                {
+                  title: "条款",
+                  render: (_, r) => (
+                    <Button size="small" onClick={() => setLicenseView(r)}>
+                      查看
+                    </Button>
+                  ),
+                },
               ]}
             />
             <Alert
@@ -224,7 +320,7 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
             />
           </Card>
         ) : null}
-        {step === 7 ? <OwnershipStep p={p} onSaved={reload} /> : null}
+        {step === 7 ? <OwnershipStep p={p} onSaved={reload} onDirty={() => setDirty(true)} /> : null}
         {step === 8 ? (
           <PublishStep
             p={p}
@@ -255,16 +351,85 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
           />
         ) : null}
       </Modal>
+
+      <Modal
+        open={blockOpen}
+        title={p.download_blocked ? "恢复下载" : "禁止下载"}
+        okText={p.download_blocked ? "恢复" : "禁止下载"}
+        okButtonProps={{ danger: !p.download_blocked }}
+        confirmLoading={busy}
+        onOk={submitBlock}
+        onCancel={() => setBlockOpen(false)}
+      >
+        {p.download_blocked ? (
+          <p style={{ margin: 0 }}>恢复后，持有有效权益的用户可以继续获取签名下载链接。</p>
+        ) : (
+          <>
+            <p style={{ marginTop: 0 }}>
+              禁止下载会阻止所有用户（含已领取用户）获取下载链接，但不会修改项目公开状态。
+            </p>
+            <Input.TextArea
+              rows={3}
+              value={blockReason}
+              onChange={(e) => setBlockReason(e.target.value)}
+              placeholder="原因，至少 4 个字符（写入审计日志）"
+            />
+          </>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!licenseView}
+        title={licenseView ? `${licenseView.name} v${licenseView.version}` : "授权条款"}
+        footer={null}
+        onCancel={() => setLicenseView(null)}
+        width={640}
+      >
+        {licenseView ? (
+          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+            <p style={{ color: "#5b564d" }}>{licenseView.summary_md}</p>
+            <p style={{ whiteSpace: "pre-wrap" }}>{licenseView.terms_md || "（暂无条款正文）"}</p>
+            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+              terms_hash: {licenseView.terms_hash}
+            </Typography.Text>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }
 
-function BasicStep({ p, cats, tags, onSaved }: { p: AdminProject; cats: TaxItem[]; tags: TaxItem[]; onSaved: () => void }) {
+function BasicStep({
+  p,
+  cats,
+  tags,
+  onSaved,
+  onDirty,
+}: {
+  p: AdminProject;
+  cats: TaxItem[];
+  tags: TaxItem[];
+  onSaved: () => void;
+  onDirty: () => void;
+}) {
   return (
-    <Card size="small" title="基本信息" extra={<Tag>保存后仍是草稿</Tag>}>
+    <Card
+      size="small"
+      title="基本信息"
+      extra={
+        <Tag>
+          {p.status === "published"
+            ? "保存为待发布修改，线上内容保持不变"
+            : p.status === "delisted"
+              ? "保存为待发布修改，重新上架时生效"
+              : "保存后仍是草稿"}
+        </Tag>
+      }
+    >
       <Form
         key={p.updated_at}
         layout="vertical"
+        onValuesChange={onDirty}
         initialValues={{
           title: p.translations?.[0]?.title ?? p.title,
           tagline: p.translations?.[0]?.tagline ?? "",
@@ -304,10 +469,10 @@ function BasicStep({ p, cats, tags, onSaved }: { p: AdminProject; cats: TaxItem[
         </Form.Item>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 12 }}>
           <Form.Item name="maturity" label="完成度">
-            <Select options={MATURITY} />
+            <Select showSearch optionFilterProp="label" options={MATURITY} />
           </Form.Item>
           <Form.Item name="maintenance_status" label="维护状态">
-            <Select options={MAINT} />
+            <Select showSearch optionFilterProp="label" options={MAINT} />
           </Form.Item>
           <Form.Item name="development_method" label="开发方式">
             <Select options={DEVMODE} />
@@ -345,12 +510,23 @@ function BasicStep({ p, cats, tags, onSaved }: { p: AdminProject; cats: TaxItem[
   );
 }
 
-function ContentStep({ p, zh, onSaved }: { p: AdminProject; zh?: Translation; onSaved: () => void }) {
+function ContentStep({
+  p,
+  zh,
+  onSaved,
+  onDirty,
+}: {
+  p: AdminProject;
+  zh?: Translation;
+  onSaved: () => void;
+  onDirty: () => void;
+}) {
   return (
     <Card size="small" title="内容（默认语言）" extra={<Tag>PS-130 要求四项必填</Tag>}>
       <Form
         key={p.updated_at}
         layout="vertical"
+        onValuesChange={onDirty}
         initialValues={{
           description_md: zh?.description_md ?? "",
           requirements_md: zh?.requirements_md ?? "",
@@ -761,7 +937,11 @@ function OfferStep({
             />
           </Form.Item>
           <Form.Item name="license_id" label="授权条款" rules={[{ required: true }]}>
-            <Select options={lics.map((l) => ({ value: l.license_id, label: `${l.name} v${l.version}` }))} />
+            <Select
+              showSearch
+              optionFilterProp="label"
+              options={lics.map((l) => ({ value: l.license_id, label: `${l.name} v${l.version}` }))}
+            />
           </Form.Item>
           <Form.Item name="external_url" label="外链（demo/repository 必填）">
             <Input placeholder="https://" />
@@ -812,6 +992,9 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
   const [uploading, setUploading] = useState<string | null>(null);
+  const [artifactKind, setArtifactKind] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<Release | null>(null);
+  const [editForm] = Form.useForm();
 
   return (
     <Card
@@ -841,6 +1024,18 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
             <Space>
               {!r.sealed ? (
                 <>
+                  <Select
+                    size="small"
+                    value={artifactKind[r.id] ?? "source"}
+                    style={{ width: 92 }}
+                    onChange={(v) => setArtifactKind((prev) => ({ ...prev, [r.id]: v }))}
+                    options={[
+                      { value: "source", label: "源码" },
+                      { value: "binary", label: "产物" },
+                      { value: "resource", label: "资源" },
+                      { value: "docs", label: "文档" },
+                    ]}
+                  />
                   <label>
                     <input
                       type="file"
@@ -849,7 +1044,10 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
                         const f = e.target.files?.[0];
                         if (!f) return;
                         setUploading(r.id);
-                        uploadFile(p.id, f, "artifact", { release_id: r.id, kind: "source" })
+                        uploadFile(p.id, f, "artifact", {
+                          release_id: r.id,
+                          kind: artifactKind[r.id] ?? "source",
+                        })
                           .then(() => {
                             message.success("已上传");
                             onChanged();
@@ -863,6 +1061,9 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
                       上传产物
                     </Button>
                   </label>
+                  <Button size="small" onClick={() => setEditing(r)}>
+                    编辑
+                  </Button>
                   <Button
                     size="small"
                     type="primary"
@@ -901,6 +1102,32 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
               {r.artifacts.map((a) => (
                 <li key={a.id}>
                   <code>{a.filename}</code> · {a.kind} · {(a.bytes / 1024).toFixed(0)}KB · sha {a.sha256.slice(0, 8)}…
+                  {!r.sealed ? (
+                    <Button
+                      size="small"
+                      danger
+                      style={{ marginLeft: 8 }}
+                      onClick={() =>
+                        Modal.confirm({
+                          title: `删除 ${a.filename}？`,
+                          content: "会同时清理对象存储版本并写审计；已被权益、下载记录或验证引用的产物会被拒绝。",
+                          okText: "删除",
+                          okButtonProps: { danger: true },
+                          onOk: async () => {
+                            try {
+                              await api.deleteArtifact(a.id);
+                              message.success("产物已删除");
+                              onChanged();
+                            } catch (e) {
+                              message.error(err(e));
+                            }
+                          },
+                        })
+                      }
+                    >
+                      删除
+                    </Button>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -976,6 +1203,8 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
           <Form.Item name="tag_slugs" label="技术标签（至少 1 平台 + 1 语言）">
             <Select
               mode="multiple"
+              showSearch
+              optionFilterProp="label"
               options={tags.map((t) => ({ value: t.slug, label: `${t.name} (${t.kind})` }))}
             />
           </Form.Item>
@@ -984,16 +1213,108 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
           </Form.Item>
         </Form>
       </Modal>
+
+      <Modal
+        open={!!editing}
+        title={`编辑版本 · ${editing?.version ?? ""}`}
+        okText="保存"
+        onCancel={() => setEditing(null)}
+        onOk={async () => {
+          if (!editing) return;
+          const v = await editForm.validateFields();
+          try {
+            await api.updateRelease(editing.id, {
+              version: v.version,
+              channel: v.channel,
+              toolchain: {
+                xcode: v.xcode || "",
+                swift: v.swift || "",
+                other: v.other || "",
+              },
+              build_status: v.build_status,
+              runtime_status: v.runtime_status,
+              tag_slugs: v.tag_slugs ?? [],
+              notes_md: v.notes_md ?? "",
+            });
+            message.success("版本已更新");
+            setEditing(null);
+            onChanged();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        {editing ? (
+          <Form
+            key={editing.id}
+            form={editForm}
+            layout="vertical"
+            initialValues={{
+              version: editing.version,
+              channel: editing.channel,
+              build_status: editing.build_status,
+              runtime_status: editing.runtime_status,
+              xcode: editing.toolchain?.xcode ?? "",
+              swift: editing.toolchain?.swift ?? "",
+              other: editing.toolchain?.other ?? "",
+              tag_slugs: editing.tag_slugs,
+              notes_md: editing.notes_md,
+            }}
+          >
+            <Form.Item name="version" label="版本号" rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Space wrap>
+              <Form.Item name="channel" label="通道">
+                <Select options={[{ value: "stable" }, { value: "beta" }]} style={{ width: 110 }} />
+              </Form.Item>
+              <Form.Item name="build_status" label="申报构建">
+                <Select
+                  style={{ width: 130 }}
+                  options={["unknown", "passing", "failing", "partial"].map((v) => ({ value: v, label: v }))}
+                />
+              </Form.Item>
+              <Form.Item name="runtime_status" label="申报运行">
+                <Select
+                  style={{ width: 130 }}
+                  options={["unknown", "running", "not_running", "partial"].map((v) => ({ value: v, label: v }))}
+                />
+              </Form.Item>
+            </Space>
+            <Space wrap>
+              <Form.Item name="xcode" label="Xcode">
+                <Input style={{ width: 110 }} />
+              </Form.Item>
+              <Form.Item name="swift" label="Swift">
+                <Input style={{ width: 110 }} />
+              </Form.Item>
+              <Form.Item name="other" label="其他环境">
+                <Input style={{ width: 160 }} />
+              </Form.Item>
+            </Space>
+            <Form.Item name="tag_slugs" label="技术标签">
+              <Select
+                mode="multiple"
+                options={tags.map((t) => ({ value: t.slug, label: `${t.name} (${t.kind})` }))}
+              />
+            </Form.Item>
+            <Form.Item name="notes_md" label="版本说明">
+              <Input.TextArea rows={3} />
+            </Form.Item>
+          </Form>
+        ) : null}
+      </Modal>
     </Card>
   );
 }
 
-function OwnershipStep({ p, onSaved }: { p: AdminProject; onSaved: () => void }) {
+function OwnershipStep({ p, onSaved, onDirty }: { p: AdminProject; onSaved: () => void; onDirty: () => void }) {
   return (
     <Card size="small" title="权属与依赖声明">
       <Form
         key={p.updated_at}
         layout="vertical"
+        onValuesChange={onDirty}
         initialValues={{ source_origin_note: p.source_origin_note ?? "", license_note: p.license_note ?? "" }}
         onFinish={async (v) => {
           try {
@@ -1135,8 +1456,12 @@ function EditorHeader({
   offers,
   check,
   busy,
+  dirty,
   onCheck,
   onPublish,
+  onSalesStatus,
+  onDelist,
+  onBlock,
   onJump,
   onPreview,
 }: {
@@ -1146,8 +1471,12 @@ function EditorHeader({
   offers: Offer[];
   check: CheckResult | null;
   busy: boolean;
+  dirty: boolean;
   onCheck: () => void;
   onPublish: () => void;
+  onSalesStatus: (status: string) => void;
+  onDelist: () => void;
+  onBlock: () => void;
   onJump: (n: number) => void;
   onPreview: () => void;
 }) {
@@ -1194,10 +1523,26 @@ function EditorHeader({
         <Typography.Text strong style={{ fontSize: 15 }}>
           {p.title}
         </Typography.Text>
-        <Tag color={p.status === "published" ? "green" : undefined} style={{ marginInlineEnd: 0 }}>
+        <Tag
+          color={p.status === "published" ? "green" : p.status === "delisted" ? "orange" : undefined}
+          style={{ marginInlineEnd: 0 }}
+        >
           {p.status}
         </Tag>
         <code style={{ fontSize: 11, color: "#8b8579" }}>{p.slug}</code>
+        {p.has_draft ? <Tag color="blue">有未发布修改</Tag> : null}
+        {dirty ? <Tag color="gold">未保存</Tag> : null}
+        <Select
+          size="small"
+          value={p.sales_status}
+          style={{ width: 108 }}
+          onChange={onSalesStatus}
+          options={[
+            { value: "not_for_sale", label: "未开售" },
+            { value: "on_sale", label: "销售中" },
+            { value: "suspended", label: "已停售" },
+          ]}
+        />
         <span style={{ marginLeft: "auto", fontSize: 11, color: "#8b8579" }}>
           完成 {doneCount}/{items.length}
         </span>
@@ -1207,8 +1552,17 @@ function EditorHeader({
         <Button size="small" onClick={onCheck} loading={busy}>
           检查
         </Button>
-        <Button size="small" type="primary" onClick={onPublish} loading={busy}>
-          发布
+        {p.status !== "published" || p.has_draft ? (
+          <Button size="small" type="primary" onClick={onPublish} loading={busy}>
+            {p.status === "delisted" ? "重新上架" : p.has_draft ? "发布修改" : "发布"}
+          </Button>
+        ) : (
+          <Button size="small" danger onClick={onDelist} loading={busy}>
+            下架
+          </Button>
+        )}
+        <Button size="small" danger={!p.download_blocked} onClick={onBlock} loading={busy}>
+          {p.download_blocked ? "恢复下载" : "禁止下载"}
         </Button>
       </div>
 
