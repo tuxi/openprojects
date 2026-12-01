@@ -148,3 +148,10 @@ jobs:
 
       - name: Start isolated stack and run browser journey
         run: ./scripts/browser-e2e.sh
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7

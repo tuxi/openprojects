@@ -144,8 +144,10 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await page.getByRole("button", { name: "新建 Offer" }).click();
   dialog = page.getByRole("dialog").filter({ hasText: "新建 Offer" });
   await dialog.getByLabel("code（项目内唯一）").fill("free");
-  // delivery_type/access_policy/grant_scope 均有 initialValues（source/login/include_future），
-  // journey 依赖的正是 login 默认值；不再做键盘选 Select（headless 下 force click 聚焦不稳定）。
+  // source 交付的 Offer 必须带授权条款（migration 0003 CHECK），这里点选种子授权「个人授权」；
+  // 键盘 ArrowDown/Enter 在 headless 下 force click 聚焦不稳定，改为直接点下拉选项。
+  await openSelect(page, "授权条款");
+  await page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)").last().getByText("个人授权").click();
   await dialog.locator(".ant-modal-title").click();
   await dialog.getByRole("button", { name: /创\s*建/ }).click();
   await expect(page.getByText("free").first()).toBeVisible();
