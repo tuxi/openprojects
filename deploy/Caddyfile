@@ -1,0 +1,46 @@
+# objc.com 生产/预发反代
+# - 全站自动 HTTPS（ACME_EMAIL 签发），HTTP 301 到 HTTPS
+# - 只有三个公网入口：前台 / 后台 / 对象存储（预签名 URL 的 host）
+# - Go 服务不直接暴露：前台经 Next 服务端转发，后台经 admin 容器 nginx 代理 /admin/api/
+#
+# HSTS：预发阶段先用 30 天，Public Beta 验收后确认域名稳定再调长。
+{
+	email {$ACME_EMAIL}
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$WEB_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=2592000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	reverse_proxy web:3000
+}
+
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=2592000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# 后台不允许被搜索引擎与外站 iframe 引用
+		X-Robots-Tag "noindex, nofollow"
+		X-Frame-Options "DENY"
+	}
+	reverse_proxy admin:80
+}
+
+# 对象存储：仅供预签名 URL 使用，bucket 本身保持私有
+{$S3_DOMAIN} {
+	# 大文件上传/下载，放开请求体限制
+	request_body {
+		max_size 2GB
+	}
+	reverse_proxy minio:9000 {
+		header_up Host {host}
+	}
+}

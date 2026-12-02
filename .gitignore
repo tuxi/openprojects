@@ -4,6 +4,7 @@ target/
 .env
 .env.*
 !.env.example
+!deploy/.env.prod.example
 
 .workbuddy/
 

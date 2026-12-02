@@ -7,7 +7,7 @@ TEST_S3_KEY ?= minioadmin
 TEST_S3_SECRET ?= minioadmin
 TEST_S3_BUCKET ?= objc-test
 
-.PHONY: help db-up db-down test-infra-up test-infra-down up down dev-server dev-web dev-admin build test test-unit test-e2e browser-e2e api-types api-check psql fmt lint lint-web lint-admin typecheck-web typecheck-admin check
+.PHONY: help db-up db-down test-infra-up test-infra-down up down dev-server dev-web dev-admin build test test-unit test-e2e browser-e2e api-types api-check psql fmt lint lint-web lint-admin typecheck-web typecheck-admin check prod-up prod-down prod-logs backup
 
 help:
 	@echo "openprojects / objc.com — P0"
@@ -32,6 +32,12 @@ help:
 	@echo ""
 	@echo "首次运行顺序：cp .env.example .env && make db-up && make dev-server"
 	@echo "集成测试顺序：make test-infra-up && make test"
+	@echo ""
+	@echo "生产/预发（在服务器上，先 cp deploy/.env.prod.example deploy/.env.prod）："
+	@echo "  make prod-up         构建+启动生产编排（deploy/docker-compose.prod.yml）"
+	@echo "  make prod-down       停止生产编排（保留数据卷）"
+	@echo "  make prod-logs       跟踪生产日志"
+	@echo "  make backup          每日备份（PostgreSQL + 对象存储）"
 
 db-up:
 	docker compose -f deploy/docker-compose.yml up -d postgres minio
@@ -113,3 +119,18 @@ typecheck-admin:
 	cd objc-admin && npm run typecheck
 
 check: lint lint-web lint-admin typecheck-web typecheck-admin api-check test
+
+# ── 生产/预发（在服务器上执行；.env.prod 不入库）────────────────
+PROD_ENV := --env-file deploy/.env.prod
+
+prod-up:
+	docker compose -f deploy/docker-compose.prod.yml $(PROD_ENV) up -d --build
+
+prod-down:
+	docker compose -f deploy/docker-compose.prod.yml $(PROD_ENV) down
+
+prod-logs:
+	docker compose -f deploy/docker-compose.prod.yml $(PROD_ENV) logs -f --tail=100
+
+backup:
+	./scripts/backup.sh

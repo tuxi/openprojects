@@ -1,0 +1,128 @@
+# 生产/预发编排。与 deploy/docker-compose.yml（本地开发）的区别：
+# - 只有 Caddy 暴露 80/443，Postgres/MinIO/server/web/admin 全部在内网
+# - 全部密钥来自 deploy/.env.prod（缺失直接启动失败，不落默认值）
+# - MinIO 使用官方镜像；CORS 限定为前台/后台域名
+name: openprojects-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:latest}
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER required}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD required}
+      # 预签名直传/直传走 s3 域名（跨源），CORS 必须限定来源
+      MINIO_API_CORS_ALLOW_ORIGIN: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS required}
+    volumes:
+      - miniodata:/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    build:
+      context: ../objc-server
+    restart: unless-stopped
+    environment:
+      OBJC_ADDR: ":8080"
+      OBJC_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      # 预签名 URL 的 host 必须是浏览器可达的公网 s3 域名
+      OBJC_S3_ENDPOINT: ${S3_DOMAIN:?S3_DOMAIN required}
+      OBJC_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      OBJC_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      OBJC_S3_BUCKET: ${OBJC_S3_BUCKET:-objc}
+      OBJC_S3_USE_SSL: "true"
+      OBJC_SESSION_SECRET: ${OBJC_SESSION_SECRET:?OBJC_SESSION_SECRET required}
+      OBJC_DEFAULT_LOCALE: ${OBJC_DEFAULT_LOCALE:-zh-Hans}
+      OBJC_SECURE_COOKIES: "true"
+      OBJC_ADMIN_EMAIL: ${OBJC_ADMIN_EMAIL:?OBJC_ADMIN_EMAIL required}
+      OBJC_ADMIN_PASSWORD: ${OBJC_ADMIN_PASSWORD:?OBJC_ADMIN_PASSWORD required}
+      OBJC_ADMIN_NAME: ${OBJC_ADMIN_NAME:-Platform Admin}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: ../objc-web
+    restart: unless-stopped
+    environment:
+      OBJC_API_BASE: http://server:8080
+    depends_on:
+      server:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/zh-Hans"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  admin:
+    build:
+      context: ../objc-admin
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    networks: [internal]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL required}
+      WEB_DOMAIN: ${WEB_DOMAIN:?WEB_DOMAIN required}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?ADMIN_DOMAIN required}
+      S3_DOMAIN: ${S3_DOMAIN:?S3_DOMAIN required}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - admin
+      - server
+    networks: [edge, internal]
+
+volumes:
+  pgdata:
+  miniodata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+  internal:
+    internal: true
