@@ -19,6 +19,7 @@
 | v0.2 | 2026-11-29 | **移除 `project.kind` 四态**，改为公开状态/销售状态/提供物/授权四维解耦。新增 maturity、maintenance_status、development_method、media_purpose；`source_origin` 与开发方式分离。技术规格下沉 Release（`release_tags`），项目级标签仅作聚合筛选。验证改为「多能力 + 多环境 + 追加记录 + 派生视图」，删除 `releases.verification_level` 存储列。License 拆出不可变 `license_versions`。Entitlement 增加授权范围与撤销/重授兼容。新增对象存储不可变策略与下载校验链。约束与规则编号按域重构（DB-xx / PS-xxx 一一对应）。 |
 | v0.3 | 2026-11-30 | **补齐 Offer↔Artifact 交付关系**：新增 `offer_artifacts` 交付清单与 `entitlement_artifacts` 权益快照，下载鉴权以快照为准，杜绝「免费权益下付费文件」。Entitlement 唯一索引加入 `release_id`，支持同一 Offer 分版本获取。`maintenance_status` 增加 `unknown`。`artifacts` 增加 `storage_version_id`（下载固定对象版本）。`downloads` 更名 `download_requests` 并明确「签发≠下载完成」。新增项目级紧急封禁字段。约束扩至 DB-24。 |
 | v0.4 | 2026-12-02 | **第三方项目整理（开源收录/历史翻新/技术评测）结构化来源**：Project 层新增 `original_author` / `upstream_repo_url` / `upstream_spdx` / `curation_note`；Release 层新增 `upstream_version` / `upstream_commit_sha` / `upstream_spdx`（版本级覆盖）/ `modification_note` / `redistribution_status` / `redistribution_basis` / `third_party_note`。新增 PS-117（上游来源可核对）与 PS-406（再分发授权红线：prohibited/unknown 版本禁止挂 source/binary Offer）。身份区分：平台是整理者/修复者/验证者，不得冒充原始作者。 |
+| v0.5 | 2026-12-02 | **第三方分发渠道**：`artifacts` 的 `storage_key` / `bytes` / `sha256` 放开为可空（`storage_key` 为空表示仅第三方分发；平台托管仍强制三者齐全）。新增 `artifact_locations`：把「文件身份」与「分发位置」解耦，渠道可增删改（换失效链接、加备用镜像）而不产生新 Release，支持服务商/链接/提取码/大小/哈希/有效期/首选/状态/最后检查/说明。`download_requests` 增加 `location_id`（渠道删除时置空）。新增 PS-407（可分发产物必须有可用渠道）、PS-408（未核实 SHA256 不得冒充已验证）、PS-409（付费 Offer 建议私有 OSS）。 |
 
 ---
 
@@ -627,15 +628,47 @@ CREATE TABLE artifacts (
   kind        text NOT NULL CHECK (kind IN ('source','binary','resource','docs')),
   filename    text NOT NULL,
   mime        text NOT NULL DEFAULT 'application/octet-stream',
-  bytes       bigint NOT NULL CHECK (bytes > 0),
-  sha256      char(64) NOT NULL,
-  storage_key text NOT NULL,                     -- 内容寻址：<a>/<b>/<sha256>
-  storage_version_id text,                       -- 对象版本 ID，下载时固定到此版本
+  bytes       bigint CHECK (bytes IS NULL OR bytes > 0), -- 纯外部分发可未知
+  sha256      char(64),                                  -- 未核实可空；不得冒充已验证（PS-408）
+  storage_key text,                                      -- 非空=平台托管；空=仅第三方分发
+  storage_version_id text,                               -- 对象版本 ID，下载时固定到此版本
   is_primary  boolean NOT NULL DEFAULT false,
   created_at  timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (release_id, sha256)
+  UNIQUE (release_id, sha256),
+  CONSTRAINT artifacts_platform_complete
+    CHECK (storage_key IS NULL OR (bytes IS NOT NULL AND sha256 IS NOT NULL))
 );
+
+-- 第三方分发位置：与文件身份解耦。可增删改（换失效链接、加备用镜像），
+-- 不因此创建新 Release；artifact 行本身仍不可变。
+-- 平台托管渠道不写入本表，由 artifacts.storage_key 派生，避免同一事实两处存储。
+CREATE TABLE artifact_locations (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  artifact_id     uuid NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+  provider        text NOT NULL CHECK (provider IN
+                    ('baidu','quark','aliyun_drive','google_drive','github','gitlab','gitee','official','other')),
+  url             text NOT NULL,
+  access_code     text,                        -- 提取码：仅鉴权后返回，绝不进公开 API
+  size_bytes      bigint CHECK (size_bytes IS NULL OR size_bytes > 0),
+  sha256          char(64),                    -- 能核实时才填
+  expires_at      timestamptz,                 -- 链接有效期（网盘分享会过期）
+  is_preferred    boolean NOT NULL DEFAULT false,
+  status          text NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active','unavailable','unknown')),
+  last_checked_at timestamptz,
+  note            text,                        -- 下载说明（分卷/解压密码/版本对应）
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (artifact_id, provider, url)
+);
+CREATE INDEX idx_artifact_locations_artifact ON artifact_locations (artifact_id);
+CREATE UNIQUE INDEX uq_artifact_location_preferred
+  ON artifact_locations (artifact_id) WHERE is_preferred;
 ```
+
+**为什么大小/哈希可空**：几十 GB 的完整游戏工程全量上 OSS 成本过高，第三方网盘是现实分发手段。但「未核实」必须显式表达——`sha256` 为空时不得挂 `pass` 的验证记录（PS-408），发布校验也会阻断「既无平台对象又无可用渠道」的空壳产物（PS-407）。
+
+**渠道与鉴权**：公开详情只返回 `providers`（渠道类型），链接与提取码只经 `POST /api/v1/downloads` 在权限校验通过后返回；`kind=platform` 走短时预签名，`kind=external` 返回分享链接 + 提取码。第三方链接签发后无法可靠撤销，故 P0 优先用于免费项目，付费内容建议私有 OSS（PS-409 warn）。
 
 ### 8.7 验证 `[P0，仅 L0/L1 落地]`
 

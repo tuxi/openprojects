@@ -381,6 +381,9 @@
 | **PS-404** | 授权范围（`grant_scope`）必须显式展示：`single_release`（仅当前版本）/ `all_releases`（当前全部版本）/ `include_future`（含未来更新） | 阻断 |
 | **PS-405** | 禁止事后单方缩小已售项目的授权范围；只能通过新版本条款约束新订单 | 阻断 |
 | **PS-406** | **再分发授权红线（仅第三方权属项目）**：`source_origin` 为 `open_source_derivative`/`licensed`/`third_party_resale` 的项目，`redistribution_status` 为 `prohibited` 或 `unknown` 的版本，其产物不得挂到 `source/binary` 可分发 Offer（发布校验阻断）；`restricted` 必须填授权依据（`redistribution_basis`）；`repository` 外链与展示型资料不受限。源码许可证不覆盖的素材/音乐/字体/SDK 在 `third_party_note` 逐项说明，**不得由源码许可证推断整个工程可再分发**。平台验证通过不等于取得分发授权 | 阻断 |
+| **PS-407** | **可分发产物必须有可用渠道**：挂到 `source/binary` 可分发 Offer 的产物，必须要么平台托管（`storage_key` 非空），要么存在状态为 `active` 且未过期的外部渠道（`artifact_locations`）。既无平台对象又无可用渠道的产物阻断发布，防止「有产物条目但无处可下」 | 阻断 |
+| **PS-408** | **未核实不得冒充已验证**：`sha256` 为空的外部产物不得关联 `result=pass` 的验证记录。外部文件必须实测并填写 SHA256 后才能登记通过类验证；第三方渠道上的文件未经核对，不能作为平台已验证 Artifact 呈现 | 阻断 |
+| **PS-409** | **付费内容优先私有 OSS**：`access_policy=purchase` 的 Offer，其产物若未用平台托管、只挂第三方渠道，发布校验给出告警。第三方网盘链接签发后无法可靠撤销，P0 优先用于合法的免费项目 | 告警 |
 
 ### 10.2 定价
 
