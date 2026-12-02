@@ -86,6 +86,13 @@
 > sha256 全匹配、RTO 5s，脚本 PASSED。已配置每日 03:00 crontab 备份（保留 14 天）。
 > 仍因平台无真实内容未覆盖对象哈希校验；首批真实项目入库后须复演方可勾选完成项。
 > 注意：当前备份仅落本机目录，异地副本待 OSS 建好后补齐（方案 A 已知边界）。
+>
+> **2026-12-03 OSS 切换后备份记录（结构级，未勾选完成）**：备份集
+> `/var/backups/openprojects/20261203-002539`，db.dump 120K，异地副本已上传
+> `objc-backup/db/20261203-002539/`（OSS 模式不再本机 mirror 对象）。
+> server 日志确认 `storage ready` 走内网 endpoint；前台真实链路 3 个产物，
+> 预签名 URL host 为 `digits.oss-cn-beijing.aliyuncs.com` 且下载 SHA256 匹配。
+> 对象恢复演练仍未执行，待首批真实内容后补齐再勾选完成项。
 
 - [ ] PostgreSQL 每日全量 + WAL/增量备份；保留周期明确
 - [ ] 对象存储版本控制 + 生命周期/跨区域备份策略

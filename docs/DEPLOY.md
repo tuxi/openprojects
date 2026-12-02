@@ -92,7 +92,10 @@ curl -sI http://staging.objc.com | head -1                                      
 ```
 
 - 用 `OBJC_ADMIN_EMAIL/PASSWORD` 登录后台，**首次登录后立即修改密码**
-- 下载/上传暂不可用（见第 0 节边界），此项不纳入本次验收
+- 上传/下载已走对象存储：后台建项目并上传产物 → 发布 → 前台注册领取 → 下载，
+  校验预签名 URL 的 host 为 `OBJC_S3_PUBLIC_ENDPOINT` 且文件 SHA256 与产物记录一致。
+  第三方渠道另验：后台登记链接 → 公开详情只出现 provider → 鉴权下载才返回链接与提取码。
+- `server` 启动日志应包含 `storage ready`，其 `endpoint` 为内网 endpoint（OSS 模式）
 
 ## 5. 备份与恢复演练（清单第 7 节阻断项）
 
@@ -120,7 +123,7 @@ cd deploy && BACKUP_SET=/var/backups/openprojects/<ts> ../scripts/restore.sh
 
 | 项 | 预发现状 | Public Beta 前建议 |
 |----|----------|--------------------|
-| 对象存储 | 内网 MinIO；OSS 接入代码已就绪（双 endpoint） | 建 OSS bucket 并开启版本控制，填 `OBJC_S3_*` 切 OSS |
+| 对象存储 | 已切阿里云 OSS `digits`（版本控制 + 内网/公网双 endpoint） | 首批真实对象入库后补齐 OSS 对象恢复演练 |
 | PostgreSQL | 单机容器卷 | 迁移云托管 RDS（自动备份/高可用） |
 | TLS | 系统 nginx + certbot | 稳定后把 HSTS `max-age` 调长（当前 30 天） |
 | 日志/监控 | `make prod-logs` 手工查看 | 接入云日志服务与 5xx 告警（清单第 8 节） |
