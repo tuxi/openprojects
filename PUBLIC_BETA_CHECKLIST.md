@@ -73,6 +73,8 @@
 
 ## 7. PostgreSQL 与对象存储备份恢复演练
 
+> 演练工具：`scripts/backup.sh` / `scripts/restore.sh`，操作步骤见 `docs/DEPLOY.md` 第 3 节。
+
 - [ ] PostgreSQL 每日全量 + WAL/增量备份；保留周期明确
 - [ ] 对象存储版本控制 + 生命周期/跨区域备份策略
 - [ ] 在独立环境完成一次真实恢复：数据库 + bucket + 下载哈希校验
