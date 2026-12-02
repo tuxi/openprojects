@@ -438,7 +438,7 @@ function ReleaseRow({
                 {r.artifacts.map((a) => a.filename).join("、")}
               </span>
               <span className="text-ink-400">
-                {fmtBytes(r.artifacts.reduce((n, a) => n + a.bytes, 0))}
+                {fmtBytes(r.artifacts.reduce((n, a) => n + (a.bytes ?? 0), 0))}
               </span>
               <span className="ml-auto text-[10px] text-ink-400 underline">{d.fileDetail}</span>
             </summary>
@@ -446,8 +446,19 @@ function ReleaseRow({
               {r.artifacts.map((a) => (
                 <div key={a.id} className="grid grid-cols-1 gap-x-3 text-[10.5px] text-ink-500 sm:grid-cols-[1fr_auto]">
                   <span className="mono break-all text-ink-700">{a.filename}</span>
-                  <span className="text-ink-400">{fmtBytes(a.bytes)}</span>
-                  <span className="mono break-all text-ink-300 sm:col-span-2">sha256 {a.sha256}</span>
+                  <span className="text-ink-400">{a.bytes != null ? fmtBytes(a.bytes) : "—"}</span>
+                  {a.sha256 ? (
+                    <span className="mono break-all text-ink-300 sm:col-span-2">sha256 {a.sha256}</span>
+                  ) : null}
+                  {a.providers && a.providers.length > 0 ? (
+                    <span className="flex flex-wrap gap-1 sm:col-span-2">
+                      {a.providers.map((p) => (
+                        <span key={p} className="tag">
+                          {p === "platform" ? d.platformHosted : p}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
                 </div>
               ))}
             </div>

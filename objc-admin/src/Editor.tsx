@@ -14,6 +14,7 @@ import {
   Select,
   Space,
   Steps,
+  Switch,
   Table,
   Tag,
   Typography,
@@ -25,6 +26,7 @@ import {
   uploadFile,
   type AdminProject,
   type Artifact,
+  type ArtifactLocation,
   type CheckResult,
   type License,
   type Media,
@@ -35,6 +37,19 @@ import {
 } from "./api";
 
 const STEPS = ["基本信息", "内容", "技术规格", "媒体", "获取方式", "版本与产物", "授权", "权属声明", "预览与发布"];
+
+// 第三方分发服务商（与后端 artifact_locations.provider 枚举一致）
+const PROVIDERS = [
+  { value: "baidu", label: "百度网盘" },
+  { value: "quark", label: "夸克网盘" },
+  { value: "aliyun_drive", label: "阿里云盘" },
+  { value: "google_drive", label: "Google Drive" },
+  { value: "github", label: "GitHub" },
+  { value: "gitlab", label: "GitLab" },
+  { value: "gitee", label: "Gitee" },
+  { value: "official", label: "官方网站" },
+  { value: "other", label: "其他" },
+];
 
 const FORMS = [
   { value: "gui_app", label: "GUI 应用" },
@@ -978,7 +993,8 @@ function OfferStep({
           >
             {arts.map((a) => (
               <Checkbox key={a.id} value={a.id}>
-                <code>v{a.release_version}</code> · {a.kind} · {a.filename} · {(a.bytes / 1024).toFixed(0)}KB
+                <code>v{a.release_version}</code> · {a.kind} · {a.filename} ·{" "}
+                {a.bytes ? `${(a.bytes / 1024).toFixed(0)}KB` : "大小未知"}
               </Checkbox>
             ))}
           </Checkbox.Group>
@@ -995,6 +1011,66 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
   const [artifactKind, setArtifactKind] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Release | null>(null);
   const [editForm] = Form.useForm();
+  // 第三方分发：登记外部产物 / 新增或编辑渠道
+  const [extFor, setExtFor] = useState<Release | null>(null);
+  const [locFor, setLocFor] = useState<{ artifact: Artifact; location?: ArtifactLocation } | null>(null);
+  const [extForm] = Form.useForm();
+  const [locForm] = Form.useForm();
+
+  // 登记外部产物与编辑渠道共用的字段组
+  const locationFormItems = (
+    <>
+      <Form.Item name="provider" label="分发服务商" rules={[{ required: true }]}>
+        <Select options={PROVIDERS} />
+      </Form.Item>
+      <Form.Item
+        name="url"
+        label="分享链接"
+        rules={[{ required: true, type: "url", message: "必须是 http(s) 链接" }]}
+      >
+        <Input placeholder="https://..." />
+      </Form.Item>
+      <Form.Item name="access_code" label="提取码（可选）">
+        <Input placeholder="仅鉴权用户可见，不进公开页面" />
+      </Form.Item>
+      <Space size="middle" wrap>
+        <Form.Item name="size_bytes" label="大小（字节）">
+          <InputNumber min={1} style={{ width: 150 }} placeholder="可留空" />
+        </Form.Item>
+        <Form.Item name="status" label="状态">
+          <Select
+            style={{ width: 120 }}
+            options={[
+              { value: "active", label: "可用" },
+              { value: "unavailable", label: "失效" },
+              { value: "unknown", label: "未检查" },
+            ]}
+          />
+        </Form.Item>
+        <Form.Item name="is_preferred" label="首选渠道" valuePropName="checked">
+          <Switch />
+        </Form.Item>
+      </Space>
+      <Form.Item
+        name="sha256"
+        label="SHA256（核实后才填）"
+        rules={[{ len: 64, message: "必须是 64 位小写十六进制" }]}
+      >
+        <Input placeholder="留空表示未核实，不能冒充已验证" />
+      </Form.Item>
+      <Space size="middle" wrap>
+        <Form.Item name="expires_at" label="链接有效期">
+          <Input style={{ width: 230 }} placeholder="2026-12-31T23:59:59Z（可留空）" />
+        </Form.Item>
+        <Form.Item name="last_checked_at" label="最后检查时间">
+          <Input style={{ width: 230 }} placeholder="2026-12-02T10:00:00Z（可留空）" />
+        </Form.Item>
+      </Space>
+      <Form.Item name="note" label="下载说明（可选）">
+        <Input.TextArea rows={2} placeholder="分卷、解压密码、版本对应关系等" />
+      </Form.Item>
+    </>
+  );
 
   return (
     <Card
@@ -1061,6 +1137,17 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
                       上传产物
                     </Button>
                   </label>
+                  {!r.sealed ? (
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        setExtFor(r);
+                        extForm.setFieldsValue({ kind: "resource", provider: "baidu", status: "active" });
+                      }}
+                    >
+                      登记外部链接
+                    </Button>
+                  ) : null}
                   <Button size="small" onClick={() => setEditing(r)}>
                     编辑
                   </Button>
@@ -1118,33 +1205,119 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
           {r.artifacts.length > 0 ? (
             <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 12 }}>
               {r.artifacts.map((a) => (
-                <li key={a.id}>
-                  <code>{a.filename}</code> · {a.kind} · {(a.bytes / 1024).toFixed(0)}KB · sha {a.sha256.slice(0, 8)}…
+                <li key={a.id} style={{ marginBottom: 8 }}>
+                  <code>{a.filename}</code> · {a.kind} ·{" "}
+                  {a.bytes ? `${(a.bytes / 1024).toFixed(0)}KB` : "大小未知"} · sha{" "}
+                  {a.sha256 ? `${a.sha256.slice(0, 8)}…` : "未核实"}
+                  {a.storage_key ? (
+                    <Tag color="blue" style={{ marginLeft: 6 }}>平台托管</Tag>
+                  ) : (
+                    <Tag style={{ marginLeft: 6 }}>第三方分发</Tag>
+                  )}
                   {!r.sealed ? (
-                    <Button
-                      size="small"
-                      danger
-                      style={{ marginLeft: 8 }}
-                      onClick={() =>
-                        Modal.confirm({
-                          title: `删除 ${a.filename}？`,
-                          content: "会同时清理对象存储版本并写审计；已被权益、下载记录或验证引用的产物会被拒绝。",
-                          okText: "删除",
-                          okButtonProps: { danger: true },
-                          onOk: async () => {
-                            try {
-                              await api.deleteArtifact(a.id);
-                              message.success("产物已删除");
-                              onChanged();
-                            } catch (e) {
-                              message.error(err(e));
-                            }
-                          },
-                        })
-                      }
-                    >
-                      删除
-                    </Button>
+                    <>
+                      <Button
+                        size="small"
+                        style={{ marginLeft: 8 }}
+                        onClick={() => {
+                          setLocFor({ artifact: a });
+                          locForm.setFieldsValue({ provider: "baidu", status: "active" });
+                        }}
+                      >
+                        + 渠道
+                      </Button>
+                      <Button
+                        size="small"
+                        danger
+                        style={{ marginLeft: 8 }}
+                        onClick={() =>
+                          Modal.confirm({
+                            title: `删除 ${a.filename}？`,
+                            content: "会同时清理对象存储版本并写审计；已被权益、下载记录或验证引用的产物会被拒绝。",
+                            okText: "删除",
+                            okButtonProps: { danger: true },
+                            onOk: async () => {
+                              try {
+                                await api.deleteArtifact(a.id);
+                                message.success("产物已删除");
+                                onChanged();
+                              } catch (e) {
+                                message.error(err(e));
+                              }
+                            },
+                          })
+                        }
+                      >
+                        删除
+                      </Button>
+                    </>
+                  ) : null}
+                  {a.locations && a.locations.length > 0 ? (
+                    <div style={{ marginLeft: 18, marginTop: 4 }}>
+                      {a.locations.map((l) => (
+                        <div
+                          key={l.id}
+                          style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginTop: 2 }}
+                        >
+                          <Tag color={l.status === "active" ? "green" : l.status === "unavailable" ? "red" : "default"}>
+                            {l.provider}
+                          </Tag>
+                          <span style={{ color: "#8b8579" }}>{l.status}</span>
+                          {l.is_preferred ? <Tag color="gold">首选</Tag> : null}
+                          {l.access_code ? <span>提取码 {l.access_code}</span> : null}
+                          <a href={l.url} target="_blank" rel="noopener noreferrer">链接</a>
+                          {!r.sealed ? (
+                            <>
+                              <Button
+                                size="small"
+                                type="link"
+                                onClick={() => {
+                                  setLocFor({ artifact: a, location: l });
+                                  locForm.setFieldsValue({
+                                    provider: l.provider,
+                                    url: l.url,
+                                    access_code: l.access_code ?? undefined,
+                                    size_bytes: l.size_bytes ?? undefined,
+                                    sha256: l.sha256 ?? undefined,
+                                    expires_at: l.expires_at ?? undefined,
+                                    is_preferred: l.is_preferred,
+                                    status: l.status,
+                                    last_checked_at: l.last_checked_at ?? undefined,
+                                    note: l.note ?? undefined,
+                                  });
+                                }}
+                              >
+                                编辑
+                              </Button>
+                              <Button
+                                size="small"
+                                type="link"
+                                danger
+                                onClick={() =>
+                                  Modal.confirm({
+                                    title: "删除该分发渠道？",
+                                    content: "纯外部产物必须保留至少一个渠道；平台托管产物不受影响。",
+                                    okText: "删除",
+                                    okButtonProps: { danger: true },
+                                    onOk: async () => {
+                                      try {
+                                        await api.deleteArtifactLocation(l.id);
+                                        message.success("渠道已删除");
+                                        onChanged();
+                                      } catch (e) {
+                                        message.error(err(e));
+                                      }
+                                    },
+                                  })
+                                }
+                              >
+                                删除
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
                 </li>
               ))}
@@ -1152,6 +1325,105 @@ function ReleaseStep({ p, releases, tags, onChanged }: { p: AdminProject; releas
           ) : null}
         </Card>
       ))}
+
+      <Modal
+        open={!!extFor}
+        title="登记外部下载链接"
+        okText="登记"
+        onCancel={() => setExtFor(null)}
+        onOk={async () => {
+          if (!extFor) return;
+          const v = await extForm.validateFields();
+          try {
+            await api.createExternalArtifact(extFor.id, {
+              kind: v.kind,
+              filename: v.filename,
+              location: {
+                provider: v.provider,
+                url: v.url,
+                access_code: v.access_code || undefined,
+                size_bytes: v.size_bytes || undefined,
+                sha256: v.sha256 || undefined,
+                expires_at: v.expires_at || undefined,
+                is_preferred: !!v.is_preferred,
+                status: v.status || "active",
+                last_checked_at: v.last_checked_at || undefined,
+                note: v.note || undefined,
+              },
+            });
+            setExtFor(null);
+            extForm.resetFields();
+            message.success("已登记外部链接");
+            onChanged();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="大文件不必上传平台"
+          description="几十 GB 的工程可只登记第三方网盘或外部链接。大小/SHA256 未知可留空，但未核实不得登记为已验证。"
+        />
+        <Form form={extForm} layout="vertical">
+          <Form.Item name="kind" label="产物类型" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: "source", label: "源码" },
+                { value: "binary", label: "编译产物" },
+                { value: "resource", label: "资源包" },
+                { value: "docs", label: "文档" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="filename" label="文件名" rules={[{ required: true }]}>
+            <Input placeholder="如 game-assets.zip" />
+          </Form.Item>
+          {locationFormItems}
+        </Form>
+      </Modal>
+
+      <Modal
+        open={!!locFor}
+        title={locFor?.location ? "编辑分发渠道" : "新增分发渠道"}
+        okText="保存"
+        onCancel={() => setLocFor(null)}
+        onOk={async () => {
+          if (!locFor) return;
+          const v = await locForm.validateFields();
+          const body = {
+            provider: v.provider,
+            url: v.url,
+            access_code: v.access_code || undefined,
+            size_bytes: v.size_bytes || undefined,
+            sha256: v.sha256 || undefined,
+            expires_at: v.expires_at || undefined,
+            is_preferred: !!v.is_preferred,
+            status: v.status || "active",
+            last_checked_at: v.last_checked_at || undefined,
+            note: v.note || undefined,
+          };
+          try {
+            if (locFor.location) {
+              await api.updateArtifactLocation(locFor.location.id, body);
+            } else {
+              await api.addArtifactLocation(locFor.artifact.id, body);
+            }
+            setLocFor(null);
+            locForm.resetFields();
+            message.success("已保存");
+            onChanged();
+          } catch (e) {
+            message.error(err(e));
+          }
+        }}
+      >
+        <Form form={locForm} layout="vertical">
+          {locationFormItems}
+        </Form>
+      </Modal>
 
       <Modal
         open={open}

@@ -1,7 +1,9 @@
 import type {
   AdminAddVerificationInput,
   AdminArtifact as Artifact,
+  AdminArtifactLocationInput,
   AdminCompleteUploadInput,
+  AdminCreateExternalArtifactInput,
   AdminCreateOfferInput,
   AdminCreateProjectInput,
   AdminLicense as License,
@@ -18,6 +20,7 @@ import type {
   AdminUser,
   ApiError as ApiErrorEnvelope,
   ApiMeta,
+  ArtifactLocation,
   PublishCheckResult as CheckResult,
   ReleaseInput,
   TaxItem,
@@ -26,6 +29,7 @@ import type {
 
 export type {
   Artifact,
+  ArtifactLocation,
   License,
   Media,
   Offer,
@@ -138,6 +142,25 @@ export const api = {
 
   deleteArtifact: (id: string) =>
     call<{ ok: boolean }>(`/admin/api/artifacts/${id}`, { method: "DELETE" }),
+
+  // 第三方分发渠道：登记外部产物 + 渠道增删改（不产生新 Release）
+  createExternalArtifact: (releaseId: string, body: AdminCreateExternalArtifactInput) =>
+    call<{ artifact_id: string; location_id: string }>(
+      `/admin/api/releases/${releaseId}/artifacts/external`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  addArtifactLocation: (artifactId: string, body: AdminArtifactLocationInput) =>
+    call<{ location_id: string }>(`/admin/api/artifacts/${artifactId}/locations`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateArtifactLocation: (id: string, body: AdminArtifactLocationInput) =>
+    call<{ ok: boolean }>(`/admin/api/artifact-locations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteArtifactLocation: (id: string) =>
+    call<{ ok: boolean }>(`/admin/api/artifact-locations/${id}`, { method: "DELETE" }),
 
   updateMedia: (id: string, body: AdminUpdateMediaInput) =>
     call<{ ok: boolean }>(`/admin/api/media/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

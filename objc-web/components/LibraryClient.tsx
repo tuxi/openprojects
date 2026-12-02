@@ -3,7 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
-type Artifact = { id: string; kind: string; filename: string; bytes: number; sha256: string };
+type Artifact = {
+  id: string;
+  kind: string;
+  filename: string;
+  // 纯第三方分发时大小/哈希可能未知
+  bytes: number | null;
+  sha256: string | null;
+  providers?: string[];
+};
 type Item = {
   entitlement: {
     id: string;
@@ -70,7 +78,19 @@ export function LibraryClient({ locale }: { locale: string }) {
         setMsg(body?.error?.message ?? (zh ? "无法下载" : "Download denied"));
         return;
       }
-      window.location.href = body.data.url;
+      const data = body?.data;
+      if (!data?.url) {
+        setMsg(zh ? "该文件当前没有可用渠道" : "No available channel");
+        return;
+      }
+      if (data.kind === "external") {
+        // 第三方分享链接：新窗口打开；提取码仅在鉴权通过后随响应返回，这里展示给用户
+        const code = data.access_code ? ` · ${zh ? "提取码" : "code"} ${data.access_code}` : "";
+        setMsg(`${zh ? "已打开第三方链接" : "External link opened"}${code}`);
+        window.open(data.url, "_blank", "noopener,noreferrer");
+        return;
+      }
+      window.location.href = data.url;
     } finally {
       setBusy(null);
     }
@@ -142,14 +162,27 @@ export function LibraryClient({ locale }: { locale: string }) {
                     <li key={a.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
                       <span className="mono text-ink-900">{a.filename}</span>
                       <span className="text-ink-400">{a.kind}</span>
-                      <span className="text-ink-400">{(a.bytes / 1024).toFixed(0)}KB</span>
-                      <span className="mono text-[10px] text-ink-400">sha {a.sha256.slice(0, 10)}…</span>
+                      <span className="text-ink-400">
+                        {a.bytes != null ? `${(a.bytes / 1024).toFixed(0)}KB` : zh ? "大小未知" : "size n/a"}
+                      </span>
+                      <span className="mono text-[10px] text-ink-400">
+                        {a.sha256 ? `sha ${a.sha256.slice(0, 10)}…` : zh ? "sha 未核实" : "sha unverified"}
+                      </span>
+                      {a.providers && a.providers.length > 0 ? (
+                        <span className="flex flex-wrap gap-1">
+                          {a.providers.map((p) => (
+                            <span key={p} className="tag">
+                              {p === "platform" ? (zh ? "平台托管" : "Platform") : p}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
                       <button
                         onClick={() => download(a)}
                         disabled={busy === a.id}
                         className="ml-auto border border-ink-900 px-2 py-1 text-[11px] text-ink-900 disabled:opacity-50"
                       >
-                        {busy === a.id ? "…" : zh ? "下载" : "Download"}
+                        {busy === a.id ? "…" : zh ? "获取" : "Get"}
                       </button>
                     </li>
                   ))

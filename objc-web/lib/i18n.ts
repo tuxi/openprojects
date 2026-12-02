@@ -59,6 +59,7 @@ export type Dict = {
     gallery: string;
     noMedia: string;
     files: string;
+    platformHosted: string;
     released: string;
     declared: string;
     platformVerified: string;
@@ -158,6 +159,7 @@ export const dict: Record<string, Dict> = {
       gallery: "展示资料",
       noMedia: "该项目尚未上传展示资料",
       files: "文件",
+      platformHosted: "平台托管",
       released: "发布于",
       declared: "作者申报",
       platformVerified: "平台验证",
@@ -270,6 +272,7 @@ export const dict: Record<string, Dict> = {
       gallery: "Media",
       noMedia: "No media uploaded yet",
       files: "files",
+      platformHosted: "Platform hosted",
       released: "Released",
       declared: "Author-declared",
       platformVerified: "Platform-verified",
