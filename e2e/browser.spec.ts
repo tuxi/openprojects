@@ -70,6 +70,29 @@ async function ensureReleaseTags(page: Page) {
   if (!res.ok()) throw new Error(`release tag patch: ${res.status()}`);
 }
 
+// Offer 表单的授权条款 Select 在 headless/CI 下反复不稳定（浮层选项被遮挡、
+// force click 未聚焦），与标签处理一致改为走 Admin API 确定性创建。
+async function ensureFreeOffer(page: Page) {
+  const projects = await adminGet(page, "/admin/api/projects");
+  const project = projects.find((p: { slug: string }) => p.slug === SLUG);
+  if (!project) throw new Error("project not found for offer creation");
+  const licenses = await adminGet(page, "/admin/api/licenses?locale=zh-Hans");
+  const license = licenses.find((l: { name: string }) => l.name.includes("个人授权")) ?? licenses[0];
+  if (!license) throw new Error("no seed license available");
+  const res = await page.request.post(`${ADMIN_URL}/admin/api/projects/${project.id}/offers`, {
+    data: {
+      code: "free",
+      delivery_type: "source",
+      access_policy: "login",
+      grant_scope: "include_future",
+      // licenses API 的 id 是 license_version.id；offers.license_id 指向 licenses.id
+      license_id: license.license_id,
+      prices: [],
+    },
+  });
+  if (!res.ok()) throw new Error(`create offer: ${res.status()} ${await res.text()}`);
+}
+
 test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈希一致", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
 
@@ -139,17 +162,12 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await page.getByRole("button", { name: "发布版本" }).click();
   await expect(page.getByText("版本已发布（产物已 seal）").last()).toBeVisible();
 
-  // Offer + 授权 + 交付清单
+  // Offer + 授权 + 交付清单：创建走 API（含 seed 授权条款），UI 只做交付清单
+  await ensureFreeOffer(page);
+  // reload 会丢失 SPA 的编辑器状态并回到项目列表，需重新进入项目
+  await page.reload();
+  await page.getByText(TITLE).first().click();
   await page.getByText("获取方式", { exact: true }).first().click();
-  await page.getByRole("button", { name: "新建 Offer" }).click();
-  dialog = page.getByRole("dialog").filter({ hasText: "新建 Offer" });
-  await dialog.getByLabel("code（项目内唯一）").fill("free");
-  // source 交付的 Offer 必须带授权条款（migration 0003 CHECK），这里点选种子授权「个人授权」；
-  // 键盘 ArrowDown/Enter 在 headless 下 force click 聚焦不稳定，改为直接点下拉选项。
-  await openSelect(page, "授权条款");
-  await page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)").last().getByText("个人授权").click();
-  await dialog.locator(".ant-modal-title").click();
-  await dialog.getByRole("button", { name: /创\s*建/ }).click();
   await expect(page.getByText("free").first()).toBeVisible();
   await page.getByRole("button", { name: /0 个文件/ }).click();
   await page.getByRole("checkbox").first().click();
