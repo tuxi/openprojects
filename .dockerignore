@@ -1,0 +1,12 @@
+# Docker 构建上下文为仓库根（前端需要 packages/api-client 才能通过类型检查）。
+# 本地 compose 与生产 compose 都依赖此规则。
+.git
+.workbuddy
+**/node_modules
+**/.next
+**/dist
+**/test-results
+**/playwright-report
+**/*.log
+.env
+.env.*

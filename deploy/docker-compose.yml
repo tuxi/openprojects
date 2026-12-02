@@ -56,7 +56,8 @@ services:
 
   web:
     build:
-      context: ../objc-web
+      context: ..
+      dockerfile: objc-web/Dockerfile
     environment:
       OBJC_API_BASE: http://server:8080
     depends_on:
@@ -66,7 +67,8 @@ services:
 
   admin:
     build:
-      context: ../objc-admin
+      context: ..
+      dockerfile: objc-admin/Dockerfile
     depends_on:
       - server
     ports:

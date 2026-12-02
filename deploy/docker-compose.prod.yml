@@ -63,7 +63,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
-    networks: [internal]
+    # server 同时接入内网（DB/存储）与前端网（web/admin 调用）
+    networks: [internal, frontend]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 15s
@@ -72,7 +73,8 @@ services:
 
   web:
     build:
-      context: ../objc-web
+      context: ..
+      dockerfile: objc-web/Dockerfile
     restart: unless-stopped
     environment:
       OBJC_API_BASE: http://server:8080
@@ -80,24 +82,26 @@ services:
       server:
         condition: service_healthy
     ports:
-      - "127.0.0.1:13000:3000"
-    networks: [internal]
+      - "${PROD_BIND_IP:?PROD_BIND_IP required}:13000:3000"
+    networks: [frontend]
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/zh-Hans"]
+      # Next standalone 绑定容器 IP，127.0.0.1 健康检查连不上
+      test: ["CMD-SHELL", "wget -qO- http://$(hostname -i):3000/zh-Hans"]
       interval: 15s
       timeout: 5s
       retries: 10
 
   admin:
     build:
-      context: ../objc-admin
+      context: ..
+      dockerfile: objc-admin/Dockerfile
     restart: unless-stopped
     depends_on:
       server:
         condition: service_healthy
     ports:
-      - "127.0.0.1:13001:80"
-    networks: [internal]
+      - "${PROD_BIND_IP:?PROD_BIND_IP required}:13001:80"
+    networks: [frontend]
 
 volumes:
   pgdata:
@@ -106,3 +110,5 @@ volumes:
 networks:
   internal:
     internal: true
+  # 端口发布只能在非 internal 网络上生效
+  frontend: {}
