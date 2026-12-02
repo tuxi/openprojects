@@ -21,6 +21,28 @@ import { Editor } from "./Editor";
 
 const { Header, Sider, Content } = Layout;
 
+// 备案号为法定标识，中英文一致；链接工信部备案系统
+const ICP_LICENSE = "京ICP备19030687号-2";
+const ICP_URL = "https://beian.miit.gov.cn/";
+
+function IcpFooter() {
+  return (
+    <footer
+      style={{
+        padding: "10px 20px",
+        borderTop: "1px solid #e6e3dc",
+        fontSize: 11,
+        color: "#8b8579",
+        textAlign: "center",
+      }}
+    >
+      <a href={ICP_URL} target="_blank" rel="noopener noreferrer" style={{ color: "inherit" }}>
+        {ICP_LICENSE}
+      </a>
+    </footer>
+  );
+}
+
 type Session = AdminUser;
 
 const FORM_OPTIONS = [
@@ -52,7 +74,7 @@ export function App() {
   if (!session) return <Login onLogin={setSession} />;
 
   return (
-    <Layout style={{ minHeight: "100vh" }}>
+    <Layout style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       <Header
         style={{
           background: "#fff",
@@ -89,6 +111,7 @@ export function App() {
           )}
         </Content>
       </Layout>
+      <IcpFooter />
     </Layout>
   );
 }
@@ -98,7 +121,8 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
   const [err, setErr] = useState<string | null>(null);
 
   return (
-    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f7f6f3" }}>
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f7f6f3" }}>
+      <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
       <Card style={{ width: 360 }} title="objc Admin">
         <Form
           layout="vertical"
@@ -130,6 +154,8 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
           默认账号仅用于本地开发；生产环境必须通过环境变量设置强密码并停用默认值。
         </Typography.Paragraph>
       </Card>
+      </div>
+      <IcpFooter />
     </div>
   );
 }

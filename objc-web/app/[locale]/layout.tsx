@@ -20,6 +20,14 @@ export default async function LocaleLayout({
           <span className="mono">objc.com</span>
           <span>{t.slogan}</span>
           <span className="ml-auto">© 2026 objc.com</span>
+          <a
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-ink-600 hover:underline"
+          >
+            {t.icpLicense}
+          </a>
         </div>
       </footer>
     </div>

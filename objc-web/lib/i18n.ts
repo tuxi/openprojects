@@ -4,6 +4,7 @@ export type Dict = {
   brandTagline: string;
   slogan: string;
   sloganSub: string;
+  icpLicense: string;
   searchPlaceholder: string;
   navDiscover: string;
   navLibrary: string;
@@ -102,6 +103,7 @@ export const dict: Record<string, Dict> = {
     brandTagline: "软件项目市场",
     slogan: "不必从零开始。",
     sloganSub: "发现项目，探索源码，创造属于自己的产品。",
+    icpLicense: "京ICP备19030687号-2",
     searchPlaceholder: "搜索项目、语言或框架…",
     navDiscover: "发现",
     navLibrary: "我的项目库",
@@ -213,6 +215,7 @@ export const dict: Record<string, Dict> = {
     brandTagline: "The Project Marketplace",
     slogan: "Don't start from scratch.",
     sloganSub: "Discover projects. Explore source code. Build your own.",
+    icpLicense: "京ICP备19030687号-2",
     searchPlaceholder: "Search projects, languages, frameworks…",
     navDiscover: "Discover",
     navLibrary: "Library",
