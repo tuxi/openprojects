@@ -10,7 +10,7 @@
 |----|------|
 | 服务器 | Ubuntu 24.04 + Docker ≥ 24 + compose 插件；系统 nginx 占用 80/443 |
 | 域名 | `staging.objc.com` / `admin-staging.objc.com` A 记录指向服务器 IP |
-| ICP 备案 | 中国大陆服务器必须已完成备案，否则 80/443 会被阻断 |
+| ICP 备案 | 备案绑定「域名 + 接入商」：域名在阿里云备案而服务器在腾讯云时，腾讯云会拦截 HTTP-01 验证并返回 DNSPod 拦截页。需完成接入备案或改用备案所属云厂商的服务器 |
 | 防火墙 | 安全组只放行 22 / 80 / 443；其余端口一律不放行 |
 | 代码 | `git clone` 本仓库到 `/opt/openprojects`（或 rsync，不含 node_modules） |
 
@@ -42,9 +42,15 @@ COMPOSE_PARALLEL_LIMIT=1 make prod-up   # 内存有限，串行构建
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod ps
 ```
 
-- web 只绑定 `127.0.0.1:13000`，admin 只绑定 `127.0.0.1:13001`
-- Postgres / MinIO / server 全内网，无公网端口
+- web 绑定服务器**内网 IP**（`PROD_BIND_IP`）的 `13000`，admin 绑定 `13001`，
+  不暴露公网；Docker 禁用 userland-proxy 时 127.0.0.1 发布端口不可用，且
+  `internal: true` 网络上端口映射不生效——故采用 `internal`（DB/存储/server）
+  + `frontend`（web/admin，server 双网接入）双网络结构
+- Postgres / MinIO 仅内网，无公网端口
 - server 自动执行迁移、创建 bucket 并开启版本控制
+- `.env.prod` 由脚本 `source`，**含空格的值必须加引号**（如 `OBJC_ADMIN_NAME`）
+- 前端镜像构建上下文为仓库根（Dockerfile 需要 `packages/api-client`）；
+  Go 基础镜像固定 `golang:1.26-alpine` 并用 `goproxy.cn` 拉模块（国内服务器）
 
 ## 3. 系统 nginx + certbot（80/443 由它终结）
 
