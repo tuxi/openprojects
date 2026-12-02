@@ -96,7 +96,7 @@
 >
 > **2026-12-03 完整恢复演练（数据库 + OSS 对象哈希，同机独立库）**：服务器
 > `39.106.136.185`，备份集 `/var/backups/openprojects/20261203-005021`（RPO≈3 分钟），
-> 恢复到独立库 `objc_restore_check`：41 张公开表、3 条 artifact 记录、RTO 5s。
+> 恢复到独立库 `objc_restore_check`：41 张公开表、3 条 artifact 记录、RTO 4–5s。
 > 从恢复库导出 `storage_key/version_id/sha256/bytes`，按 versionId 逐个回读 OSS
 > 对象，3/3 哈希与大小全部匹配（脚本输出 `OBJECTS ok=3 bad=0`）。
 > 失败项与修复：`mc alias set` 的随机 bucket 探测在 OSS 上 DNS 失败，已改为预写

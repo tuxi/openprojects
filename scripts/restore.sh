@@ -74,6 +74,7 @@ else
     echo "[drill] no platform artifacts in backup set; object verify skipped"
   else
     LIST_FILE="$(mktemp)"
+    trap 'rm -f "${LIST_FILE:-}"' EXIT
     printf '%s\n' "$LIST" > "$LIST_FILE"
     chmod 644 "$LIST_FILE"
     S3_SCHEME="https"
