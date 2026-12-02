@@ -164,19 +164,16 @@ func AddLocation(ctx context.Context, pool *pgxpool.Pool, adminID, artifactID st
 	var id string
 	err := db.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		var releaseID string
-		var sealed bool
+		// 不校验 release.sealed：分发位置是产物之外的可变元数据，网盘链接会失效、
+		// 提取码会更换，必须允许发布后增删改；DB-01 约束的是产物内容本身不可变。
 		if err := tx.QueryRow(ctx, `
-			SELECT a.release_id, r.sealed FROM artifacts a
-			JOIN releases r ON r.id = a.release_id
-			WHERE a.id=$1 FOR UPDATE OF a, r`, artifactID,
-		).Scan(&releaseID, &sealed); err != nil {
+			SELECT a.release_id FROM artifacts a
+			WHERE a.id=$1 FOR UPDATE OF a`, artifactID,
+		).Scan(&releaseID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
-		}
-		if sealed {
-			return ErrState
 		}
 		var err error
 		if id, err = insertLocation(ctx, tx, artifactID, in); err != nil {
@@ -194,20 +191,16 @@ func UpdateLocation(ctx context.Context, pool *pgxpool.Pool, adminID, locationID
 	}
 	return db.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		var artifactID string
-		var sealed bool
+		// 同 AddLocation：链接与提取码属于可变分发元数据，不受 sealed 限制。
 		if err := tx.QueryRow(ctx, `
-			SELECT l.artifact_id, r.sealed FROM artifact_locations l
+			SELECT l.artifact_id FROM artifact_locations l
 			JOIN artifacts a ON a.id = l.artifact_id
-			JOIN releases r ON r.id = a.release_id
-			WHERE l.id=$1 FOR UPDATE OF l, a, r`, locationID,
-		).Scan(&artifactID, &sealed); err != nil {
+			WHERE l.id=$1 FOR UPDATE OF l, a`, locationID,
+		).Scan(&artifactID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
-		}
-		if sealed {
-			return ErrState
 		}
 		if in.IsPreferred {
 			if _, err := tx.Exec(ctx,
@@ -233,20 +226,16 @@ func DeleteLocation(ctx context.Context, pool *pgxpool.Pool, adminID, locationID
 	return db.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		var artifactID string
 		var storageKey *string
-		var sealed bool
+		// 删除渠道同样不受 sealed 限制；仅保留「纯第三方产物至少剩一个渠道」约束。
 		if err := tx.QueryRow(ctx, `
-			SELECT l.artifact_id, a.storage_key, r.sealed FROM artifact_locations l
+			SELECT l.artifact_id, a.storage_key FROM artifact_locations l
 			JOIN artifacts a ON a.id = l.artifact_id
-			JOIN releases r ON r.id = a.release_id
-			WHERE l.id=$1 FOR UPDATE OF l, a, r`, locationID,
-		).Scan(&artifactID, &storageKey, &sealed); err != nil {
+			WHERE l.id=$1 FOR UPDATE OF l, a`, locationID,
+		).Scan(&artifactID, &storageKey); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
-		}
-		if sealed {
-			return ErrState
 		}
 		var count int
 		if err := tx.QueryRow(ctx,
