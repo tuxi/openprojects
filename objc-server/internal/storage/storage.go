@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -58,6 +59,12 @@ func New(ctx context.Context, cfg config.Storage) (*Client, error) {
 func (c *Client) ensureBucket(ctx context.Context) error {
 	ok, err := c.mc.BucketExists(ctx, c.bucket)
 	if err != nil {
+		// S3/OSS 语义：403 表示 bucket 存在但当前凭据无权列举或查看（最小权限即可），
+		// 不应视为致命错误；只有 404 NoSuchBucket 才是真的不存在。
+		var er minio.ErrorResponse
+		if errors.As(err, &er) && (er.StatusCode == http.StatusForbidden || er.Code == "AccessDenied") {
+			return nil
+		}
 		return fmt.Errorf("bucket exists: %w", err)
 	}
 	if ok {
@@ -99,13 +106,11 @@ func (c *Client) DeleteVersion(ctx context.Context, key, versionID string) error
 	return c.mc.RemoveObject(ctx, c.bucket, key, minio.RemoveObjectOptions{VersionID: versionID})
 }
 
-// PresignMedia 用于后台/前台内联展示图片，不带 attachment 头。
+// PresignMedia 用于后台/前台内联展示图片。不覆盖 Content-Type：OSS 禁止
+// response-content-type，且对象自身的 Content-Type 在上传时已按真实类型写入。
 func (c *Client) PresignMedia(ctx context.Context, key, mime string, ttl time.Duration) (string, error) {
-	params := url.Values{}
-	if mime != "" {
-		params.Set("response-content-type", mime)
-	}
-	u, err := c.presign.PresignedGetObject(ctx, c.bucket, key, ttl, params)
+	_ = mime
+	u, err := c.presign.PresignedGetObject(ctx, c.bucket, key, ttl, nil)
 	if err != nil {
 		return "", fmt.Errorf("presign media: %w", err)
 	}
@@ -113,6 +118,8 @@ func (c *Client) PresignMedia(ctx context.Context, key, mime string, ttl time.Du
 }
 
 // PresignGet 固定版本 + 强制附件下载，避免源码包被浏览器当页面执行。
+// 注意：不能设置 response-content-type——OSS 返回 "Can not override response header
+// on content-type"，且对象 Content-Type 已是 application/octet-stream。
 func (c *Client) PresignGet(ctx context.Context, key, versionID, filename string, ttl time.Duration) (string, error) {
 	if versionID == "" {
 		return "", fmt.Errorf("missing version id")
@@ -121,7 +128,6 @@ func (c *Client) PresignGet(ctx context.Context, key, versionID, filename string
 	params.Set("versionId", versionID)
 	params.Set("response-content-disposition",
 		fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(filename)))
-	params.Set("response-content-type", "application/octet-stream")
 	u, err := c.presign.PresignedGetObject(ctx, c.bucket, key, ttl, params)
 	if err != nil {
 		return "", fmt.Errorf("presign get: %w", err)
