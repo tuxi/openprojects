@@ -215,6 +215,40 @@ func CheckTx(ctx context.Context, q Querier, projectID string) (Result, error) {
 			"逐条确认是否为内部分发物")
 	}
 
+	// PS-407 可分发产物必须有可用渠道：平台托管，或状态 active 且未过期的外部链接。
+	// 防止「产物存在但无处可下」的空壳交付。
+	noChannel, err := c.artifactsWithoutChannel()
+	if err != nil {
+		return Result{}, err
+	}
+	if len(noChannel) > 0 {
+		c.add("PS-407", "block", "artifacts",
+			"以下产物既无平台托管对象，也没有可用分发渠道："+strings.Join(noChannel, "、"),
+			"上传到平台对象存储，或登记第三方网盘/外部链接（状态 active 且未过期）")
+	}
+
+	// PS-408 未核实哈希的外部产物不得冒充已验证 Artifact。
+	fakeVerified, err := c.unverifiedArtifactsWithPass()
+	if err != nil {
+		return Result{}, err
+	}
+	if len(fakeVerified) > 0 {
+		c.add("PS-408", "block", "verifications",
+			"以下产物未核实 SHA256，却存在通过的验证记录："+strings.Join(fakeVerified, "、"),
+			"对外部文件实测并填写 SHA256 后再登记验证，或移除该验证记录")
+	}
+
+	// PS-409 付费 Offer 建议优先私有 OSS：第三方网盘链接签发后无法可靠撤销。
+	paidExternal, err := c.paidOffersWithExternalLocations()
+	if err != nil {
+		return Result{}, err
+	}
+	if len(paidExternal) > 0 {
+		c.add("PS-409", "warn", "artifacts",
+			"以下产物属于付费 Offer，但只挂了第三方分发渠道："+strings.Join(paidExternal, "、"),
+			"付费内容优先上传平台私有 OSS；第三方链接仅作免费项目的分发手段")
+	}
+
 	res := Result{Violations: c.out}
 	for _, v := range c.out {
 		if v.isBlock() {
@@ -382,6 +416,66 @@ func (c *checker) unmappedArtifacts() (int, error) {
 		WHERE r.project_id = $1
 		  AND NOT EXISTS (SELECT 1 FROM offer_artifacts oa WHERE oa.artifact_id = a.id)`, c.projectID).Scan(&n)
 	return n, err
+}
+
+// artifactsWithoutChannel 返回挂到可分发 Offer、但既无平台对象也无可用外部渠道的产物。
+func (c *checker) artifactsWithoutChannel() ([]string, error) {
+	rows, err := c.q.Query(c.ctx, `
+		SELECT DISTINCT a.filename
+		FROM artifacts a
+		JOIN releases r ON r.id = a.release_id
+		JOIN offer_artifacts oa ON oa.artifact_id = a.id
+		JOIN offers o ON o.id = oa.offer_id
+		WHERE r.project_id = $1
+		  AND o.is_active AND o.delivery_type IN ('source','binary')
+		  AND (a.storage_key IS NULL OR a.storage_key = '')
+		  AND NOT EXISTS (
+		    SELECT 1 FROM artifact_locations al
+		    WHERE al.artifact_id = a.id AND al.status = 'active'
+		      AND (al.expires_at IS NULL OR al.expires_at > now())
+		  )
+		ORDER BY a.filename`, c.projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanVersions(rows)
+}
+
+// unverifiedArtifactsWithPass 返回 SHA256 未核实、却有 pass 验证记录的产物。
+func (c *checker) unverifiedArtifactsWithPass() ([]string, error) {
+	rows, err := c.q.Query(c.ctx, `
+		SELECT DISTINCT a.filename
+		FROM artifacts a
+		JOIN releases r ON r.id = a.release_id
+		JOIN verifications v ON v.artifact_id = a.id AND v.result = 'pass'
+		WHERE r.project_id = $1 AND (a.sha256 IS NULL OR a.sha256 = '')
+		ORDER BY a.filename`, c.projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanVersions(rows)
+}
+
+// paidOffersWithExternalLocations 返回付费 Offer 下未用平台托管、只挂第三方渠道的产物。
+func (c *checker) paidOffersWithExternalLocations() ([]string, error) {
+	rows, err := c.q.Query(c.ctx, `
+		SELECT DISTINCT a.filename
+		FROM artifacts a
+		JOIN offer_artifacts oa ON oa.artifact_id = a.id
+		JOIN offers o ON o.id = oa.offer_id
+		JOIN artifact_locations al ON al.artifact_id = a.id
+		WHERE o.project_id = $1
+		  AND o.is_active AND o.access_policy = 'purchase'
+		  AND o.delivery_type IN ('source','binary')
+		  AND (a.storage_key IS NULL OR a.storage_key = '')
+		ORDER BY a.filename`, c.projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanVersions(rows)
 }
 
 // releasesWithoutRedistribution 返回禁止再分发或状态未知、且有产物挂到可分发 Offer 的版本号。

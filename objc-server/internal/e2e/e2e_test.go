@@ -617,10 +617,10 @@ func TestUnauthorizedCannotSign(t *testing.T) {
 		t.Fatalf("stranger must be denied, got %v", err)
 	}
 	// 即使存储未配置，鉴权结论也必须先于 503 返回
-	if _, err := library.Sign(ctx, pool, nil, stranger, a, time.Minute); !errors.Is(err, library.ErrNotAllowed) {
+	if _, err := library.Sign(ctx, pool, nil, stranger, a, nil, time.Minute); !errors.Is(err, library.ErrNotAllowed) {
 		t.Fatalf("sign must authorize before storage check, got %v", err)
 	}
-	if _, err := library.Sign(ctx, pool, nil, owner, a, time.Minute); !errors.Is(err, library.ErrStorageUnavailable) {
+	if _, err := library.Sign(ctx, pool, nil, owner, a, nil, time.Minute); !errors.Is(err, library.ErrStorageUnavailable) {
 		t.Fatalf("entitled user without storage should get storage unavailable, got %v", err)
 	}
 }
@@ -1003,8 +1003,8 @@ func TestMultiFormAvailabilityAndDerivedShowcase(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT sha256 FROM artifacts WHERE id=$1`, a).Scan(&wantSHA); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.Releases[0].Artifacts[0].Sha256; got != wantSHA {
-		t.Fatalf("artifact sha256 = %s, want %s", got, wantSHA)
+	if got := d.Releases[0].Artifacts[0].Sha256; got == nil || *got != wantSHA {
+		t.Fatalf("artifact sha256 = %v, want %s", got, wantSHA)
 	}
 
 	sd, err := catalog.Get(ctx, pool, "showcase-only", "zh-Hans", false)
@@ -1311,3 +1311,118 @@ func TestDraftOverlayCarriesOriginFields(t *testing.T) {
 }
 
 func sptr(v string) *string { return &v }
+
+func iptr(v int64) *int64 { return &v }
+
+// ---------- 17. 第三方分发渠道 ----------
+// 覆盖：外部分发登记、鉴权后才返回链接与提取码、首选/指定渠道、失效回落、PS-407/408。
+func TestExternalDistributionChannels(t *testing.T) {
+	reset(t)
+	ctx := context.Background()
+	adminID := seedAdmin(t)
+	owner := seedUser(t, "ext-owner@example.com")
+	stranger := seedUser(t, "ext-stranger@example.com")
+
+	p := seedProject(t, "ext-dist", "game")
+	rel := seedRelease(t, p, "1.0.0", true, "ios", "swift")
+	// delivery_type 用 source 才会进入可分发 Offer 的校验范围
+	offer := seedOffer(t, p, "assets", "source", "login", "include_future", &stdLic)
+
+	// 1) 登记外部产物 + 首选渠道（百度网盘，带提取码），完全不经过平台对象存储
+	artifactID, preferredLoc, err := admin.CreateExternalArtifact(ctx, pool, adminID, admin.ExternalArtifactInput{
+		ReleaseID: rel,
+		Kind:      "resource",
+		Filename:  "game-assets.zip",
+		Location: admin.LocationInput{
+			Provider:    "baidu",
+			URL:         "https://pan.baidu.com/s/abc123",
+			AccessCode:  sptr("x7k9"),
+			SizeBytes:   iptr(3 << 30),
+			IsPreferred: true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("create external artifact: %v", err)
+	}
+	mapArtifacts(t, offer, artifactID)
+
+	// 2) 备用渠道（GitHub Releases）
+	altID, err := admin.AddLocation(ctx, pool, adminID, artifactID, admin.LocationInput{
+		Provider: "github",
+		URL:      "https://github.com/example/game/releases/download/v1/game-assets.zip",
+	})
+	if err != nil {
+		t.Fatalf("add location: %v", err)
+	}
+
+	// 3) 未领取：任何渠道都签不出来
+	if _, err := library.Sign(ctx, pool, nil, stranger, artifactID, nil, time.Minute); !errors.Is(err, library.ErrNotAllowed) {
+		t.Fatalf("stranger must be denied, got %v", err)
+	}
+
+	// 4) 领取后默认首选渠道；提取码只在鉴权通过后随响应返回
+	if _, _, err := library.Grant(ctx, pool, owner, offer, nil); err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+	signed, err := library.Sign(ctx, pool, nil, owner, artifactID, nil, time.Minute)
+	if err != nil {
+		t.Fatalf("sign preferred: %v", err)
+	}
+	if signed.Kind != "external" || signed.Provider != "baidu" {
+		t.Fatalf("want preferred baidu external, got %+v", signed)
+	}
+	if signed.AccessCode == nil || *signed.AccessCode != "x7k9" {
+		t.Fatalf("access code must be returned after auth, got %v", signed.AccessCode)
+	}
+
+	// 5) 指定备用渠道：能取到 github，且没有提取码
+	alt, err := library.Sign(ctx, pool, nil, owner, artifactID, &altID, time.Minute)
+	if err != nil {
+		t.Fatalf("sign alternate: %v", err)
+	}
+	if alt.Provider != "github" || alt.AccessCode != nil {
+		t.Fatalf("want github without access code, got %+v", alt)
+	}
+
+	// 6) 首选渠道失效后回落到可用渠道
+	if err := admin.UpdateLocation(ctx, pool, adminID, preferredLoc, admin.LocationInput{
+		Provider:   "baidu",
+		URL:        "https://pan.baidu.com/s/abc123",
+		AccessCode: sptr("x7k9"),
+		Status:     "unavailable",
+	}); err != nil {
+		t.Fatalf("update location: %v", err)
+	}
+	fallback, err := library.Sign(ctx, pool, nil, owner, artifactID, nil, time.Minute)
+	if err != nil {
+		t.Fatalf("sign fallback: %v", err)
+	}
+	if fallback.Provider != "github" {
+		t.Fatalf("want github fallback, got %+v", fallback)
+	}
+
+	// 7) PS-407：产物既无平台对象也无可用渠道，发布校验必须阻断
+	orphan := mustQueryID(t, `
+		INSERT INTO artifacts (release_id, kind, filename, bytes, sha256, storage_key)
+		VALUES ($1,'resource','orphan.bin',NULL,NULL,NULL) RETURNING id`, rel)
+	mapArtifacts(t, offer, orphan)
+	check, err := publishcheck.Check(ctx, pool, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasViolation(t, check, "PS-407") {
+		t.Fatalf("want PS-407 for channel-less artifact, got %+v", check.Violations)
+	}
+
+	// 8) PS-408：未核实 SHA256 的外部产物不得挂 pass 的验证记录
+	mustExec(t, `
+		INSERT INTO verifications (release_id, artifact_id, kind, result, performer_type)
+		VALUES ($1,$2,'static_scan','pass','admin')`, rel, orphan)
+	check2, err := publishcheck.Check(ctx, pool, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasViolation(t, check2, "PS-408") {
+		t.Fatalf("want PS-408 for unverified artifact with pass verification, got %+v", check2.Violations)
+	}
+}

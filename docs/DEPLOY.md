@@ -14,10 +14,16 @@
 | 防火墙 | 安全组只放行 22 / 80 / 443；其余端口一律不放行 |
 | 代码 | `git clone` 本仓库到 `/opt/openprojects`（或 rsync，不含 node_modules） |
 
-**对象存储边界（预发阶段）**：`s3-staging.objc.com` 未解析，浏览器无法访问预签名
-URL，因此**上传/下载功能暂不开放**。MinIO 仍以内网容器运行，供 server 启动、
-对象存储演练后续使用；后续迁阿里云 OSS 时只需改 `OBJC_S3_*` 并开放对象存储域名，
-代码无需改动。
+**对象存储（S3 兼容）**：开发/测试用 MinIO；生产用阿里云 OSS。切换只需在
+`.env.prod` 设置 `OBJC_S3_*`（见模板），代码无需改动，但有三点必须注意：
+
+1. **双 endpoint**：`OBJC_S3_ENDPOINT` 用内网（`oss-cn-beijing-internal.aliyuncs.com`）
+   跑数据面免流量；`OBJC_S3_PUBLIC_ENDPOINT` 用公网（`oss-cn-beijing.aliyuncs.com`）
+   生成预签名 URL，否则浏览器打不开下载链接。
+2. **版本控制**：OSS bucket 必须预先开启「版本控制」（下载固定 versionId 的前提）；
+   server 启动会尝试 `EnableVersioning`，失败仅告警，但下载会 fail-closed。
+3. **权限**：RAM 用户需 `oss:PutObject/GetObject/GetObjectVersion/PutBucketVersioning`
+   等权限；bucket 保持私有，下载仍走 entitlement 校验 + 短时预签名。
 
 ## 1. 配置
 
@@ -29,8 +35,9 @@ cp deploy/.env.prod.example deploy/.env.prod
 必填项（缺一项 compose 启动即失败，不带默认值上线）：
 
 - 两个域名（供 nginx 模板与证书使用）
-- `POSTGRES_PASSWORD` / `MINIO_ROOT_PASSWORD` / `OBJC_ADMIN_PASSWORD`：强密码
+- `POSTGRES_PASSWORD` / `OBJC_ADMIN_PASSWORD`：强密码
   （`openssl rand -base64 24 | tr -d '/+='`）
+- MinIO 模式：`MINIO_ROOT_PASSWORD`；OSS 模式：`OBJC_S3_ACCESS_KEY` / `OBJC_S3_SECRET_KEY`
 - `OBJC_SESSION_SECRET`：`openssl rand -hex 32`
 
 `deploy/.env.prod` 含真实密钥，已在 `.gitignore`（`.env.*`）中排除，严禁提交。
@@ -90,12 +97,18 @@ curl -sI http://staging.objc.com | head -1                                      
 ## 5. 备份与恢复演练（清单第 7 节阻断项）
 
 ```bash
-make backup    # /var/backups/openprojects/<ts>/：db.dump + objects/ + sha256 清单
+make backup    # /var/backups/openprojects/<ts>/：db.dump + 清单（MinIO 模式另含 objects/）
 cd deploy && BACKUP_SET=/var/backups/openprojects/<ts> ../scripts/restore.sh
 ```
 
-演练通过标准：脚本退出码 0，输出 `objects verified: N files, sha256 all match` 与
-RTO。**把时间、备份集路径、RTO 记入 `PUBLIC_BETA_CHECKLIST.md` 第 7 节后，该项才算完成。**
+- **MinIO 模式**：备份含 `objects/` 镜像，恢复演练逐文件核对 SHA256。
+- **OSS 模式**：对象已在云端持久化，不再 mirror 到本机；恢复演练先只验数据库，
+  含对象的完整演练待首批真实对象入库后补齐 OSS 对象恢复路径。
+- **异地副本**：配置 `BACKUP_S3_*`（独立 RAM 用户，仅有备份 bucket 写权限）后，
+  每次备份自动把 db.dump + 清单上传到该 bucket；未配置时告警 local-only（单点风险）。
+
+演练通过标准：脚本退出码 0，输出对象校验结果（MinIO 模式）与 RTO。
+**把时间、备份集路径、RTO 记入 `PUBLIC_BETA_CHECKLIST.md` 第 7 节后，该项才算完成。**
 
 每日定时（服务器 crontab）：
 
@@ -103,22 +116,20 @@ RTO。**把时间、备份集路径、RTO 记入 `PUBLIC_BETA_CHECKLIST.md` 第 
 0 3 * * * cd /opt/openprojects && make backup >> /var/log/objc-backup.log 2>&1
 ```
 
-备份只落在本机 `BACKUP_DIR`；建议再同步一份到其他机器或云存储（单机盘损坏 = 备份同损，
-这是方案 A 的已知边界）。
-
 ## 6. 已知边界与升级路径
 
 | 项 | 预发现状 | Public Beta 前建议 |
 |----|----------|--------------------|
-| 对象存储 | 内网 MinIO，浏览器不可达 | 补 s3 DNS 或迁阿里云 OSS；改 `OBJC_S3_*` 即可 |
+| 对象存储 | 内网 MinIO；OSS 接入代码已就绪（双 endpoint） | 建 OSS bucket 并开启版本控制，填 `OBJC_S3_*` 切 OSS |
 | PostgreSQL | 单机容器卷 | 迁移云托管 RDS（自动备份/高可用） |
 | TLS | 系统 nginx + certbot | 稳定后把 HSTS `max-age` 调长（当前 30 天） |
 | 日志/监控 | `make prod-logs` 手工查看 | 接入云日志服务与 5xx 告警（清单第 8 节） |
-| 备份 | 本机目录 | 异地副本 + 恢复演练记录 |
+| 备份 | 本机目录 + 可选 OSS 异地副本 | 配 `BACKUP_S3_*` 独立权限异地副本 + 含对象完整演练 |
 
 ## 7. 故障排查
 
 - 容器未起：`make prod-logs`；server 反复重启通常是迁移失败（看 `OBJC_DATABASE_URL`）
 - 502：检查 13000/13001 是否只绑 `127.0.0.1`、容器是否 healthy
 - HTTPS 签发失败：DNS 未生效 / 80 端口未放行 / 域名未备案 / 挑战目录权限
-- 预签名 URL 不可访问：预期行为（s3 域名未开放），不是故障
+- 预签名 URL 不可访问：检查 `OBJC_S3_PUBLIC_ENDPOINT` 是否为公网 endpoint（内网签名浏览器打不开）、
+  时钟是否同步（SigV4 偏差 >15 分钟签名失效）、bucket 是否私有+权限正确

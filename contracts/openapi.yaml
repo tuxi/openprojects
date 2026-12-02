@@ -307,6 +307,8 @@ paths:
       description: |
         签发一次性下载凭证。**签发不代表下载完成**，服务端只记 `download_requests`。
         鉴权只认 `entitlement_artifacts` 快照，不实时读交付清单。
+        平台托管返回短时预签名 URL；第三方渠道返回分享链接，`access_code` 仅在此
+        （鉴权通过后）返回，绝不进公开详情或页面源码。
       requestBody:
         required: true
         content:
@@ -316,9 +318,14 @@ paths:
               required: [artifact_id]
               properties:
                 artifact_id: { type: string, format: uuid }
+                location_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                  description: 指定分发渠道；不传则平台托管优先，其次首选外部渠道
       responses:
         "200":
-          description: 签名 URL
+          description: 下载渠道（平台预签名或第三方分享链接）
           content:
             application/json:
               schema:
@@ -328,15 +335,25 @@ paths:
                     properties:
                       data:
                         type: object
-                        required: [url, expires_in, filename, sha256]
+                        required: [kind, provider, url, filename]
                         properties:
+                          kind: { type: string, enum: [platform, external] }
+                          provider: { type: string }
                           url: { type: string, format: uri }
-                          expires_in: { type: integer, example: 300 }
+                          access_code: { type: string, nullable: true }
+                          expires_in: { type: integer, nullable: true, description: 仅平台预签名 }
+                          expires_at: { type: string, format: date-time, nullable: true, description: 外部链接有效期 }
                           filename: { type: string }
-                          sha256: { type: string }
+                          sha256: { type: string, nullable: true }
+                          note: { type: string, nullable: true }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403":
           description: 无权限（统一 DOWNLOAD_NOT_ALLOWED，不区分具体原因）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "404":
+          description: 有权但当前没有可用渠道（NO_CHANNEL）
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -1095,6 +1112,109 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /admin/api/releases/{id}/artifacts/external:
+    post:
+      operationId: adminCreateExternalArtifact
+      tags: [admin]
+      summary: 登记外部产物（不经过平台对象存储：网盘/外部文件链接）
+      description: |
+        artifact 是不可变的文件身份；分发位置写入 artifact_locations，后续可增删改，
+        不需要因此创建新 Release。大小/哈希未知时留空，但不得冒充已验证 Artifact。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, filename, location]
+              properties:
+                kind: { type: string, enum: [source, binary, resource, docs] }
+                filename: { type: string }
+                mime: { type: string }
+                location: { $ref: "#/components/schemas/ArtifactLocationInput" }
+      responses:
+        "200":
+          description: 已登记
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          artifact_id: { type: string, format: uuid }
+                          location_id: { type: string, format: uuid }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /admin/api/artifacts/{id}/locations:
+    post:
+      operationId: adminAddArtifactLocation
+      tags: [admin]
+      summary: 给已有产物增加分发渠道（备用镜像）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtifactLocationInput" }
+      responses:
+        "200":
+          description: 已添加
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          location_id: { type: string, format: uuid }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /admin/api/artifact-locations/{id}:
+    patch:
+      operationId: adminUpdateArtifactLocation
+      tags: [admin]
+      summary: 更新分发渠道（换失效链接、改提取码/状态/最后检查时间）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtifactLocationInput" }
+      responses:
+        "200": { description: 已更新 }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      operationId: adminDeleteArtifactLocation
+      tags: [admin]
+      summary: 删除分发渠道（纯外部产物必须保留至少一个）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: 已删除 }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 已封存 / 这是该产物最后一个渠道（LAST_LOCATION）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
   /admin/api/projects/{id}/preview:
     get:
       operationId: adminPreview
@@ -1543,21 +1663,62 @@ components:
 
     ArtifactBrief:
       type: object
-      required: [id, kind, filename, bytes, sha256]
+      required: [id, kind, filename, providers]
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [source, binary, resource, docs] }
         filename: { type: string }
-        bytes: { type: integer }
-        sha256: { type: string }
+        # 纯第三方分发时大小/哈希可能未知；平台托管则必填
+        bytes: { type: integer, nullable: true }
+        sha256: { type: string, nullable: true }
+        # 可用渠道类型：platform + 第三方服务商。公开接口只给类型，不含链接与提取码。
+        providers:
+          type: array
+          items:
+            type: string
+            enum: [platform, baidu, quark, aliyun_drive, google_drive, github, gitlab, gitee, official, other]
+    ArtifactLocation:
+      type: object
+      required: [id, provider, url, is_preferred, status]
+      properties:
+        id: { type: string, format: uuid }
+        provider:
+          type: string
+          enum: [baidu, quark, aliyun_drive, google_drive, github, gitlab, gitee, official, other]
+        url: { type: string, format: uri }
+        access_code: { type: string, nullable: true, description: 仅管理端与鉴权后的下载接口返回 }
+        size_bytes: { type: integer, nullable: true }
+        sha256: { type: string, nullable: true }
+        expires_at: { type: string, format: date-time, nullable: true }
+        is_preferred: { type: boolean }
+        status: { type: string, enum: [active, unavailable, unknown] }
+        last_checked_at: { type: string, format: date-time, nullable: true }
+        note: { type: string, nullable: true }
+    ArtifactLocationInput:
+      type: object
+      required: [provider, url]
+      properties:
+        provider:
+          type: string
+          enum: [baidu, quark, aliyun_drive, google_drive, github, gitlab, gitee, official, other]
+        url: { type: string, format: uri }
+        access_code: { type: string, nullable: true }
+        size_bytes: { type: integer, nullable: true }
+        sha256: { type: string, nullable: true, description: 能核实时才填，64 位小写十六进制 }
+        expires_at: { type: string, format: date-time, nullable: true }
+        is_preferred: { type: boolean }
+        status: { type: string, enum: [active, unavailable, unknown] }
+        last_checked_at: { type: string, format: date-time, nullable: true }
+        note: { type: string, nullable: true }
+
     Artifact:
       allOf:
         - $ref: "#/components/schemas/ArtifactBrief"
         - type: object
-          required: [release_id, storage_key, storage_version_id, created_at]
+          required: [release_id, created_at]
           properties:
             release_id: { type: string, format: uuid }
-            storage_key: { type: string }
+            storage_key: { type: string, nullable: true, description: 为空表示仅第三方分发 }
             storage_version_id: { type: string, nullable: true }
             created_at: { type: string, format: date-time }
 
@@ -1744,12 +1905,15 @@ components:
       allOf:
         - $ref: "#/components/schemas/ArtifactBrief"
         - type: object
-          required: [release_id, release_version, storage_key, storage_version_id]
+          required: [release_id, release_version, locations]
           properties:
             release_id: { type: string, format: uuid }
             release_version: { type: string }
-            storage_key: { type: string }
+            storage_key: { type: string, nullable: true }
             storage_version_id: { type: string, nullable: true }
+            locations:
+              type: array
+              items: { $ref: "#/components/schemas/ArtifactLocation" }
     AdminOffer:
       type: object
       required:

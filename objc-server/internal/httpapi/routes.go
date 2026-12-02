@@ -84,6 +84,10 @@ func (rt *Router) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/projects/{id}/offers", rt.adminCreateOffer)
 	mux.HandleFunc("GET /admin/api/projects/{id}/artifacts", rt.adminArtifacts)
 	mux.HandleFunc("DELETE /admin/api/artifacts/{id}", rt.adminDeleteArtifact)
+	mux.HandleFunc("POST /admin/api/releases/{id}/artifacts/external", rt.adminCreateExternalArtifact)
+	mux.HandleFunc("POST /admin/api/artifacts/{id}/locations", rt.adminAddArtifactLocation)
+	mux.HandleFunc("PATCH /admin/api/artifact-locations/{id}", rt.adminUpdateArtifactLocation)
+	mux.HandleFunc("DELETE /admin/api/artifact-locations/{id}", rt.adminDeleteArtifactLocation)
 	mux.HandleFunc("PUT /admin/api/offers/{id}/artifacts", rt.adminSetOfferArtifacts)
 	mux.HandleFunc("GET /admin/api/projects/{id}/preview", rt.adminPreview)
 
@@ -393,17 +397,22 @@ func (rt *Router) requestDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		ArtifactID string `json:"artifact_id"`
+		ArtifactID string  `json:"artifact_id"`
+		LocationID *string `json:"location_id"`
 	}
 	if err := httpx.Decode(r, &in); err != nil || in.ArtifactID == "" {
 		httpx.Fail(w, r, http.StatusBadRequest, "BAD_BODY", "artifact_id 必填")
 		return
 	}
 	// 鉴权总是先执行：存储没配好不能成为跳过权限判定的理由
-	signed, err := library.Sign(r.Context(), rt.Pool, rt.Store, u.ID, in.ArtifactID, rt.downloadTTL(r))
+	signed, err := library.Sign(r.Context(), rt.Pool, rt.Store, u.ID, in.ArtifactID, in.LocationID, rt.downloadTTL(r))
 	if err != nil {
 		if errors.Is(err, library.ErrNotAllowed) {
 			httpx.Fail(w, r, http.StatusForbidden, "DOWNLOAD_NOT_ALLOWED", "无法下载该文件")
+			return
+		}
+		if errors.Is(err, library.ErrNoChannel) {
+			httpx.Fail(w, r, http.StatusNotFound, "NO_CHANNEL", "该文件当前没有可用的下载渠道")
 			return
 		}
 		if errors.Is(err, library.ErrStorageUnavailable) {

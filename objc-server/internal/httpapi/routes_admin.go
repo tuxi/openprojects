@@ -44,6 +44,10 @@ func (rt *Router) failAdmin(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Fail(w, r, http.StatusNotFound, "UPLOAD_NOT_FOUND", "上传会话不存在")
 	case errors.Is(err, admin.ErrTooLarge):
 		httpx.Fail(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "文件超出上限")
+	case errors.Is(err, admin.ErrLocationInvalid):
+		httpx.Fail(w, r, http.StatusUnprocessableEntity, "LOCATION_INVALID", "分发渠道参数不合法（服务商/链接/哈希/状态）")
+	case errors.Is(err, admin.ErrLastLocation):
+		httpx.Fail(w, r, http.StatusConflict, "LAST_LOCATION", "该产物无平台托管，必须至少保留一个分发渠道")
 	default:
 		rt.Log.Error("admin api", "err", err)
 		httpx.Fail(w, r, http.StatusInternalServerError, "INTERNAL", "操作失败")
@@ -497,10 +501,7 @@ func (rt *Router) adminDeleteArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if rt.Store == nil {
-		httpx.Fail(w, r, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "对象存储未配置")
-		return
-	}
+	// 纯第三方产物没有平台对象，store 为空时也能删除；平台对象删除由 admin.DeleteArtifact 内部判定
 	err := admin.DeleteArtifact(r.Context(), rt.Pool, rt.Store, a.ID, r.PathValue("id"), httpx.RequestID(r))
 	switch {
 	case err == nil:
@@ -515,6 +516,75 @@ func (rt *Router) adminDeleteArtifact(w http.ResponseWriter, r *http.Request) {
 		rt.Log.Error("delete artifact", "err", err)
 		httpx.Fail(w, r, http.StatusInternalServerError, "INTERNAL", "删除失败")
 	}
+}
+
+// adminCreateExternalArtifact 登记外部产物（不经过平台对象存储）。
+func (rt *Router) adminCreateExternalArtifact(w http.ResponseWriter, r *http.Request) {
+	a, ok := rt.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var in admin.ExternalArtifactInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "BAD_BODY", "请求格式错误")
+		return
+	}
+	in.ReleaseID = r.PathValue("id")
+	artifactID, locationID, err := admin.CreateExternalArtifact(r.Context(), rt.Pool, a.ID, in)
+	if err != nil {
+		rt.failAdmin(w, r, err)
+		return
+	}
+	httpx.OK(w, r, map[string]any{"artifact_id": artifactID, "location_id": locationID})
+}
+
+// adminAddArtifactLocation 给已有产物增加分发渠道（备用镜像）。
+func (rt *Router) adminAddArtifactLocation(w http.ResponseWriter, r *http.Request) {
+	a, ok := rt.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var in admin.LocationInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "BAD_BODY", "请求格式错误")
+		return
+	}
+	id, err := admin.AddLocation(r.Context(), rt.Pool, a.ID, r.PathValue("id"), in)
+	if err != nil {
+		rt.failAdmin(w, r, err)
+		return
+	}
+	httpx.OK(w, r, map[string]any{"location_id": id})
+}
+
+// adminUpdateArtifactLocation 更新失效链接/提取码/状态，不产生新 Release。
+func (rt *Router) adminUpdateArtifactLocation(w http.ResponseWriter, r *http.Request) {
+	a, ok := rt.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var in admin.LocationInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "BAD_BODY", "请求格式错误")
+		return
+	}
+	if err := admin.UpdateLocation(r.Context(), rt.Pool, a.ID, r.PathValue("id"), in); err != nil {
+		rt.failAdmin(w, r, err)
+		return
+	}
+	httpx.OK(w, r, map[string]any{"ok": true})
+}
+
+func (rt *Router) adminDeleteArtifactLocation(w http.ResponseWriter, r *http.Request) {
+	a, ok := rt.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if err := admin.DeleteLocation(r.Context(), rt.Pool, a.ID, r.PathValue("id")); err != nil {
+		rt.failAdmin(w, r, err)
+		return
+	}
+	httpx.OK(w, r, map[string]any{"ok": true})
 }
 
 func (rt *Router) adminUpdateMedia(w http.ResponseWriter, r *http.Request) {

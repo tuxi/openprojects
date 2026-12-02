@@ -117,15 +117,31 @@ func Detail(ctx context.Context, pool *pgxpool.Pool, projectID string) (*Project
 }
 
 type ArtifactView struct {
-	ID               string  `json:"id"`
-	ReleaseID        string  `json:"release_id"`
-	ReleaseVersion   string  `json:"release_version"`
-	Kind             string  `json:"kind"`
-	Filename         string  `json:"filename"`
-	Bytes            int64   `json:"bytes"`
-	Sha256           string  `json:"sha256"`
-	StorageKey       string  `json:"storage_key"`
-	StorageVersionID *string `json:"storage_version_id"`
+	ID               string                `json:"id"`
+	ReleaseID        string                `json:"release_id"`
+	ReleaseVersion   string                `json:"release_version"`
+	Kind             string                `json:"kind"`
+	Filename         string                `json:"filename"`
+	Bytes            *int64                `json:"bytes"`
+	Sha256           *string               `json:"sha256"`
+	StorageKey       *string               `json:"storage_key"`
+	StorageVersionID *string               `json:"storage_version_id"`
+	Locations        []AdminArtifactLocation `json:"locations"`
+}
+
+// AdminArtifactLocation 后台可见完整渠道信息（含提取码），仅在管理端返回。
+type AdminArtifactLocation struct {
+	ID            string     `json:"id"`
+	Provider      string     `json:"provider"`
+	URL           string     `json:"url"`
+	AccessCode    *string    `json:"access_code"`
+	SizeBytes     *int64     `json:"size_bytes"`
+	Sha256        *string    `json:"sha256"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	IsPreferred   bool       `json:"is_preferred"`
+	Status        string     `json:"status"`
+	LastCheckedAt *time.Time `json:"last_checked_at"`
+	Note          *string    `json:"note"`
 }
 
 type ReleaseView struct {
@@ -216,6 +232,27 @@ func Releases(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]Rele
 				return nil, err
 			}
 			a.ReleaseVersion = out[i].Version
+			a.Locations = []AdminArtifactLocation{}
+			locRows, err := pool.Query(ctx, `
+				SELECT id, provider, url, access_code, size_bytes, sha256, expires_at,
+				       is_preferred, status, last_checked_at, note
+				FROM artifact_locations WHERE artifact_id = $1
+				ORDER BY is_preferred DESC, created_at ASC`, a.ID)
+			if err != nil {
+				artRows.Close()
+				return nil, err
+			}
+			for locRows.Next() {
+				var l AdminArtifactLocation
+				if err := locRows.Scan(&l.ID, &l.Provider, &l.URL, &l.AccessCode, &l.SizeBytes, &l.Sha256,
+					&l.ExpiresAt, &l.IsPreferred, &l.Status, &l.LastCheckedAt, &l.Note); err != nil {
+					locRows.Close()
+					artRows.Close()
+					return nil, err
+				}
+				a.Locations = append(a.Locations, l)
+			}
+			locRows.Close()
 			out[i].Artifacts = append(out[i].Artifacts, a)
 		}
 		artRows.Close()

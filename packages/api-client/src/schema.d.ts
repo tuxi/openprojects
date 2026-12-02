@@ -209,6 +209,8 @@ export interface paths {
         /**
          * @description 签发一次性下载凭证。**签发不代表下载完成**，服务端只记 `download_requests`。
          *     鉴权只认 `entitlement_artifacts` 快照，不实时读交付清单。
+         *     平台托管返回短时预签名 URL；第三方渠道返回分享链接，`access_code` 仅在此
+         *     （鉴权通过后）返回，绝不进公开详情或页面源码。
          */
         post: operations["requestDownload"];
         delete?: never;
@@ -660,6 +662,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/releases/{id}/artifacts/external": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 登记外部产物（不经过平台对象存储：网盘/外部文件链接）
+         * @description artifact 是不可变的文件身份；分发位置写入 artifact_locations，后续可增删改，
+         *     不需要因此创建新 Release。大小/哈希未知时留空，但不得冒充已验证 Artifact。
+         */
+        post: operations["adminCreateExternalArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/artifacts/{id}/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 给已有产物增加分发渠道（备用镜像） */
+        post: operations["adminAddArtifactLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/artifact-locations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除分发渠道（纯外部产物必须保留至少一个） */
+        delete: operations["adminDeleteArtifactLocation"];
+        options?: never;
+        head?: never;
+        /** 更新分发渠道（换失效链接、改提取码/状态/最后检查时间） */
+        patch: operations["adminUpdateArtifactLocation"];
+        trace?: never;
+    };
     "/admin/api/projects/{id}/preview": {
         parameters: {
             query?: never;
@@ -985,14 +1043,54 @@ export interface components {
             /** @enum {string} */
             kind: "source" | "binary" | "resource" | "docs";
             filename: string;
-            bytes: number;
-            sha256: string;
+            bytes?: number | null;
+            sha256?: string | null;
+            providers: ("platform" | "baidu" | "quark" | "aliyun_drive" | "google_drive" | "github" | "gitlab" | "gitee" | "official" | "other")[];
+        };
+        ArtifactLocation: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            provider: "baidu" | "quark" | "aliyun_drive" | "google_drive" | "github" | "gitlab" | "gitee" | "official" | "other";
+            /** Format: uri */
+            url: string;
+            /** @description 仅管理端与鉴权后的下载接口返回 */
+            access_code?: string | null;
+            size_bytes?: number | null;
+            sha256?: string | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            is_preferred: boolean;
+            /** @enum {string} */
+            status: "active" | "unavailable" | "unknown";
+            /** Format: date-time */
+            last_checked_at?: string | null;
+            note?: string | null;
+        };
+        ArtifactLocationInput: {
+            /** @enum {string} */
+            provider: "baidu" | "quark" | "aliyun_drive" | "google_drive" | "github" | "gitlab" | "gitee" | "official" | "other";
+            /** Format: uri */
+            url: string;
+            access_code?: string | null;
+            size_bytes?: number | null;
+            /** @description 能核实时才填，64 位小写十六进制 */
+            sha256?: string | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            is_preferred?: boolean;
+            /** @enum {string} */
+            status?: "active" | "unavailable" | "unknown";
+            /** Format: date-time */
+            last_checked_at?: string | null;
+            note?: string | null;
         };
         Artifact: components["schemas"]["ArtifactBrief"] & {
             /** Format: uuid */
             release_id: string;
-            storage_key: string;
-            storage_version_id: string | null;
+            /** @description 为空表示仅第三方分发 */
+            storage_key?: string | null;
+            storage_version_id?: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1150,8 +1248,9 @@ export interface components {
             /** Format: uuid */
             release_id: string;
             release_version: string;
-            storage_key: string;
-            storage_version_id: string | null;
+            storage_key?: string | null;
+            storage_version_id?: string | null;
+            locations: components["schemas"]["ArtifactLocation"][];
         };
         AdminOffer: {
             /** Format: uuid */
@@ -1678,11 +1777,16 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     artifact_id: string;
+                    /**
+                     * Format: uuid
+                     * @description 指定分发渠道；不传则平台托管优先，其次首选外部渠道
+                     */
+                    location_id?: string | null;
                 };
             };
         };
         responses: {
-            /** @description 签名 URL */
+            /** @description 下载渠道（平台预签名或第三方分享链接） */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1690,12 +1794,22 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Envelope"] & {
                         data?: {
+                            /** @enum {string} */
+                            kind: "platform" | "external";
+                            provider: string;
                             /** Format: uri */
                             url: string;
-                            /** @example 300 */
-                            expires_in: number;
+                            access_code?: string | null;
+                            /** @description 仅平台预签名 */
+                            expires_in?: number | null;
+                            /**
+                             * Format: date-time
+                             * @description 外部链接有效期
+                             */
+                            expires_at?: string | null;
                             filename: string;
-                            sha256: string;
+                            sha256?: string | null;
+                            note?: string | null;
                         };
                     };
                 };
@@ -1703,6 +1817,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /** @description 无权限（统一 DOWNLOAD_NOT_ALLOWED，不区分具体原因） */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description 有权但当前没有可用渠道（NO_CHANNEL） */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2638,6 +2761,139 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    adminCreateExternalArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "source" | "binary" | "resource" | "docs";
+                    filename: string;
+                    mime?: string;
+                    location: components["schemas"]["ArtifactLocationInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description 已登记 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            /** Format: uuid */
+                            artifact_id?: string;
+                            /** Format: uuid */
+                            location_id?: string;
+                        };
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    adminAddArtifactLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactLocationInput"];
+            };
+        };
+        responses: {
+            /** @description 已添加 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            /** Format: uuid */
+                            location_id?: string;
+                        };
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    adminDeleteArtifactLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            /** @description 已封存 / 这是该产物最后一个渠道（LAST_LOCATION） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    adminUpdateArtifactLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactLocationInput"];
+            };
+        };
+        responses: {
+            /** @description 已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     adminPreview: {

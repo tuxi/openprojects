@@ -20,23 +20,35 @@ import (
 var ErrNotConfigured = errors.New("object storage not configured")
 
 type Client struct {
-	mc     *minio.Client
-	bucket string
+	mc      *minio.Client // 数据面：Put/Get/Copy/Stat/Delete（OSS 场景可用内网 endpoint）
+	presign *minio.Client // 签名面：仅生成预签名 URL，host 需为公网 endpoint
+	bucket  string
 }
 
 func New(ctx context.Context, cfg config.Storage) (*Client, error) {
 	if !cfg.Enabled() {
 		return nil, ErrNotConfigured
 	}
-	mc, err := minio.New(cfg.Endpoint, &minio.Options{
+	opts := &minio.Options{
 		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
 		Secure: cfg.UseSSL,
 		Region: cfg.Region,
-	})
+	}
+	mc, err := minio.New(cfg.Endpoint, opts)
 	if err != nil {
 		return nil, fmt.Errorf("minio client: %w", err)
 	}
-	c := &Client{mc: mc, bucket: cfg.Bucket}
+	// OSS 场景：数据面走内网 endpoint 免流量，但预签名 URL 必须指向公网 host，
+	// 否则浏览器无法访问。两者 host 不同即用独立 client 计算签名。
+	presign := mc
+	if cfg.PublicEndpoint != "" && cfg.PublicEndpoint != cfg.Endpoint {
+		p, err := minio.New(cfg.PublicEndpoint, opts)
+		if err != nil {
+			return nil, fmt.Errorf("minio presign client: %w", err)
+		}
+		presign = p
+	}
+	c := &Client{mc: mc, presign: presign, bucket: cfg.Bucket}
 	if err := c.ensureBucket(ctx); err != nil {
 		return nil, err
 	}
@@ -93,7 +105,7 @@ func (c *Client) PresignMedia(ctx context.Context, key, mime string, ttl time.Du
 	if mime != "" {
 		params.Set("response-content-type", mime)
 	}
-	u, err := c.mc.PresignedGetObject(ctx, c.bucket, key, ttl, params)
+	u, err := c.presign.PresignedGetObject(ctx, c.bucket, key, ttl, params)
 	if err != nil {
 		return "", fmt.Errorf("presign media: %w", err)
 	}
@@ -110,7 +122,7 @@ func (c *Client) PresignGet(ctx context.Context, key, versionID, filename string
 	params.Set("response-content-disposition",
 		fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(filename)))
 	params.Set("response-content-type", "application/octet-stream")
-	u, err := c.mc.PresignedGetObject(ctx, c.bucket, key, ttl, params)
+	u, err := c.presign.PresignedGetObject(ctx, c.bucket, key, ttl, params)
 	if err != nil {
 		return "", fmt.Errorf("presign get: %w", err)
 	}
@@ -118,7 +130,7 @@ func (c *Client) PresignGet(ctx context.Context, key, versionID, filename string
 }
 
 func (c *Client) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
-	u, err := c.mc.PresignedPutObject(ctx, c.bucket, key, ttl)
+	u, err := c.presign.PresignedPutObject(ctx, c.bucket, key, ttl)
 	if err != nil {
 		return "", fmt.Errorf("presign put: %w", err)
 	}

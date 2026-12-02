@@ -108,8 +108,11 @@ type ArtifactBrief struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
 	Filename string `json:"filename"`
-	Bytes    int64  `json:"bytes"`
-	Sha256   string `json:"sha256"`
+	// 纯第三方分发时大小/哈希可能未知
+	Bytes  *int64  `json:"bytes"`
+	Sha256 *string `json:"sha256"`
+	// 渠道类型（platform + 第三方服务商），仅用于展示，不含链接与提取码
+	Providers []string `json:"providers"`
 }
 
 type VerificationView struct {
@@ -736,17 +739,34 @@ func loadReleaseDetail(ctx context.Context, pool Querier, r *Release, locale str
 	tagRows.Close()
 
 	artRows, err := pool.Query(ctx, `
-		SELECT id, kind, filename, bytes, sha256 FROM artifacts
+		SELECT id, kind, filename, bytes, sha256, storage_key,
+		       COALESCE((
+		         SELECT array_agg(DISTINCT al.provider) FROM artifact_locations al
+		         WHERE al.artifact_id = artifacts.id AND al.status = 'active'
+		           AND (al.expires_at IS NULL OR al.expires_at > now())
+		       ), '{}')
+		FROM artifacts
 		WHERE release_id = $1 ORDER BY kind, filename`, r.ID)
 	if err != nil {
 		return err
 	}
 	for artRows.Next() {
-		var a ArtifactBrief
-		if err := artRows.Scan(&a.ID, &a.Kind, &a.Filename, &a.Bytes, &a.Sha256); err != nil {
+		var (
+			a          ArtifactBrief
+			storageKey *string
+			providers  []string
+		)
+		if err := artRows.Scan(&a.ID, &a.Kind, &a.Filename, &a.Bytes, &a.Sha256, &storageKey, &providers); err != nil {
 			artRows.Close()
 			return err
 		}
+		if storageKey != nil && *storageKey != "" {
+			providers = append([]string{"platform"}, providers...)
+		}
+		if providers == nil {
+			providers = []string{}
+		}
+		a.Providers = providers
 		r.Artifacts = append(r.Artifacts, a)
 	}
 	artRows.Close()

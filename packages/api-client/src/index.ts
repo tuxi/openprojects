@@ -20,6 +20,7 @@ export type ReleaseBrief = S["ReleaseBrief"];
 export type Release = S["Release"];
 export type VerificationView = S["VerificationView"];
 export type ArtifactBrief = S["ArtifactBrief"];
+export type ArtifactLocation = S["ArtifactLocation"];
 export type Entitlement = S["Entitlement"];
 export type LibraryItem = S["LibraryItem"];
 export type Violation = S["Violation"];
@@ -57,6 +58,10 @@ export type AdminUpdateMediaInput =
   NonNullable<Ops["adminUpdateMedia"]["requestBody"]>["content"]["application/json"];
 export type AdminUpdateOfferInput =
   NonNullable<Ops["adminUpdateOffer"]["requestBody"]>["content"]["application/json"];
+export type AdminCreateExternalArtifactInput =
+  NonNullable<Ops["adminCreateExternalArtifact"]["requestBody"]>["content"]["application/json"];
+export type AdminArtifactLocationInput =
+  NonNullable<Ops["adminAddArtifactLocation"]["requestBody"]>["content"]["application/json"];
 export type AdminSetSalesStatusInput =
   NonNullable<Ops["adminSetSalesStatus"]["requestBody"]>["content"]["application/json"];
 export type AdminAddVerificationInput =

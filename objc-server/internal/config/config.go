@@ -8,12 +8,15 @@ import (
 )
 
 type Storage struct {
-	Endpoint  string
-	AccessKey string
-	SecretKey string
-	Bucket    string
-	Region    string
-	UseSSL    bool
+	Endpoint string
+	// PublicEndpoint 仅用于生成预签名 URL。OSS 场景下数据面走内网 endpoint，
+	// 但预签名 URL 要被浏览器公网访问，host 必须是公网 endpoint；为空则回落 Endpoint。
+	PublicEndpoint string
+	AccessKey      string
+	SecretKey      string
+	Bucket         string
+	Region         string
+	UseSSL         bool
 }
 
 func (s Storage) Enabled() bool {
@@ -45,12 +48,13 @@ func Load() Config {
 		AdminPassword: env("OBJC_ADMIN_PASSWORD", "admin12345"),
 		AdminName:     env("OBJC_ADMIN_NAME", "Platform Admin"),
 		Storage: Storage{
-			Endpoint:  env("OBJC_S3_ENDPOINT", ""),
-			AccessKey: env("OBJC_S3_ACCESS_KEY", ""),
-			SecretKey: env("OBJC_S3_SECRET_KEY", ""),
-			Bucket:    env("OBJC_S3_BUCKET", "objc"),
-			Region:    env("OBJC_S3_REGION", "us-east-1"),
-			UseSSL:    envBool("OBJC_S3_USE_SSL", false),
+			Endpoint:       env("OBJC_S3_ENDPOINT", ""),
+			PublicEndpoint: env("OBJC_S3_PUBLIC_ENDPOINT", ""),
+			AccessKey:      env("OBJC_S3_ACCESS_KEY", ""),
+			SecretKey:      env("OBJC_S3_SECRET_KEY", ""),
+			Bucket:         env("OBJC_S3_BUCKET", "objc"),
+			Region:         env("OBJC_S3_REGION", "us-east-1"),
+			UseSSL:         envBool("OBJC_S3_USE_SSL", false),
 		},
 	}
 	if c.SessionSecret == "dev-only-change-me" && c.SecureCookies {

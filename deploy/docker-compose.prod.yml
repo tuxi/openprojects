@@ -1,9 +1,9 @@
 # 生产/预发编排（适配服务器已有系统 nginx 的场景）。
 # - 系统 nginx 占用 80/443 并为其他业务服务；本编排不碰 80/443
 # - web/admin 只绑定 127.0.0.1 高端口，由系统 nginx 反代 + certbot 终结 TLS
-# - Postgres/MinIO/server 全内网，无公网端口
-# - 暂不部署下载功能：s3-staging.objc.com 未解析，预签名 URL 浏览器不可达；
-#   MinIO 仅供 server 内部存储与后续演练使用，等 DNS/OSS 就绪再开放对象存储域名
+# - Postgres/server 全内网，无公网端口
+# - 对象存储走 S3 兼容接口：默认 MinIO，生产在 .env.prod 覆盖为阿里云 OSS
+# - minio 带 profile "minio"：仅本地/离线演练启用，生产默认不启动（省内存）
 name: openprojects-prod
 
 services:
@@ -25,6 +25,8 @@ services:
 
   minio:
     image: ${MINIO_IMAGE:-minio/minio:latest}
+    # 生产使用阿里云 OSS 时不启动；需要 MinIO 时显式 --profile minio
+    profiles: ["minio"]
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -46,12 +48,16 @@ services:
     environment:
       OBJC_ADDR: ":8080"
       OBJC_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
-      # 内部域名：预签名 URL 暂不对浏览器开放（s3 域名未解析/后续迁 OSS）
-      OBJC_S3_ENDPOINT: minio:9000
-      OBJC_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
-      OBJC_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      # 对象存储（S3 兼容）：默认 MinIO；生产在 .env.prod 覆盖为阿里云 OSS。
+      # OSS 建议用内网 endpoint（oss-cn-beijing-internal.aliyuncs.com）与 region=cn-beijing。
+      OBJC_S3_ENDPOINT: ${OBJC_S3_ENDPOINT:-minio:9000}
+      OBJC_S3_ACCESS_KEY: ${OBJC_S3_ACCESS_KEY:-${MINIO_ROOT_USER}}
+      OBJC_S3_SECRET_KEY: ${OBJC_S3_SECRET_KEY:-${MINIO_ROOT_PASSWORD}}
       OBJC_S3_BUCKET: ${OBJC_S3_BUCKET:-objc}
-      OBJC_S3_USE_SSL: "false"
+      OBJC_S3_REGION: ${OBJC_S3_REGION:-}
+      OBJC_S3_USE_SSL: ${OBJC_S3_USE_SSL:-false}
+      # 预签名 URL 的公网 host；与数据面 endpoint 不同时必须显式设置
+      OBJC_S3_PUBLIC_ENDPOINT: ${OBJC_S3_PUBLIC_ENDPOINT:-}
       OBJC_SESSION_SECRET: ${OBJC_SESSION_SECRET:?OBJC_SESSION_SECRET required}
       OBJC_DEFAULT_LOCALE: ${OBJC_DEFAULT_LOCALE:-zh-Hans}
       OBJC_SECURE_COOKIES: "true"
@@ -60,8 +66,6 @@ services:
       OBJC_ADMIN_NAME: ${OBJC_ADMIN_NAME:-Platform Admin}
     depends_on:
       postgres:
-        condition: service_healthy
-      minio:
         condition: service_healthy
     # server 同时接入内网（DB/存储）与前端网（web/admin 调用）
     networks: [internal, frontend]
