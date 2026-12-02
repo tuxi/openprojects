@@ -86,4 +86,4 @@ ADMIN_EMAIL="browser-admin@objc.local" \
 ADMIN_PASSWORD="browser-password" \
 RUN_ID="$(date +%s)" \
 PW_CHANNEL="${PW_CHANNEL:-}" \
-npx playwright test
+npx playwright test ${PW_OUTPUT_DIR:+--output "$PW_OUTPUT_DIR"}

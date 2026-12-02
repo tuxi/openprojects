@@ -215,7 +215,7 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   const expected = createHash("sha256").update(readFileSync(sourcePath)).digest("hex");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: /下\s*载/ }).click(),
+    page.getByRole("button", { name: /获\s*取/ }).click(),
   ]);
   const downloaded = await download.path();
   expect(downloaded).not.toBeNull();
