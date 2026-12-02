@@ -105,8 +105,9 @@ cd deploy && BACKUP_SET=/var/backups/openprojects/<ts> ../scripts/restore.sh
 ```
 
 - **MinIO 模式**：备份含 `objects/` 镜像，恢复演练逐文件核对 SHA256。
-- **OSS 模式**：对象已在云端持久化，不再 mirror 到本机；恢复演练先只验数据库，
-  含对象的完整演练待首批真实对象入库后补齐 OSS 对象恢复路径。
+- **OSS 模式**：对象已在云端持久化，不再 mirror 到本机；恢复演练从独立库导出
+  `storage_key / version_id / sha256 / bytes`，按 versionId 逐个回读 OSS 对象并核对
+  哈希与大小（只读业务 bucket，不复制数据）。
 - **异地副本**：配置 `BACKUP_S3_*`（独立 RAM 用户，仅有备份 bucket 写权限）后，
   每次备份自动把 db.dump + 清单上传到该 bucket；未配置时告警 local-only（单点风险）。
 

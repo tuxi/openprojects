@@ -93,6 +93,15 @@
 > server 日志确认 `storage ready` 走内网 endpoint；前台真实链路 3 个产物，
 > 预签名 URL host 为 `digits.oss-cn-beijing.aliyuncs.com` 且下载 SHA256 匹配。
 > 对象恢复演练仍未执行，待首批真实内容后补齐再勾选完成项。
+>
+> **2026-12-03 完整恢复演练（数据库 + OSS 对象哈希，同机独立库）**：服务器
+> `39.106.136.185`，备份集 `/var/backups/openprojects/20261203-005021`（RPO≈3 分钟），
+> 恢复到独立库 `objc_restore_check`：41 张公开表、3 条 artifact 记录、RTO 5s。
+> 从恢复库导出 `storage_key/version_id/sha256/bytes`，按 versionId 逐个回读 OSS
+> 对象，3/3 哈希与大小全部匹配（脚本输出 `OBJECTS ok=3 bad=0`）。
+> 失败项与修复：`mc alias set` 的随机 bucket 探测在 OSS 上 DNS 失败，已改为预写
+> mc 配置 + virtual-host 风格；`internal` Docker 网络无外部 DNS，校验容器改用默认网络。
+> 仍未覆盖：独立主机恢复、bucket 重建、备份加密；因此本节完成项保持未勾选。
 
 - [ ] PostgreSQL 每日全量 + WAL/增量备份；保留周期明确
 - [ ] 对象存储版本控制 + 生命周期/跨区域备份策略

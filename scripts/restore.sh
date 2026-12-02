@@ -61,8 +61,61 @@ if [ -d "$BACKUP_SET/objects" ]; then
     > /dev/null
   echo "[drill] objects verified: $N_EXPECTED files, sha256 all match"
 else
-  echo "[drill] WARN no local objects/ (OSS mode); object restore/verify skipped"
-  echo "[drill] NOTE 首批真实对象入库后，需补「从 OSS 备份 bucket 拉取对象并逐文件核对」的完整演练路径"
+  # OSS 模式：对象不在备份集里，直接从云端按 versionId 回读并逐个核对 SHA256，
+  # 证明「恢复后的 DB 记录」与「云端实际对象」一致。只读业务 bucket，不复制数据。
+  echo "[drill] OSS mode: verify objects straight from bucket"
+  LIST=$("${COMPOSE[@]}" exec -T postgres psql -U "$POSTGRES_USER" -d "$RESTORE_DB" -tA -F '|' -c \
+    "SELECT storage_key, storage_version_id, sha256, bytes FROM artifacts
+      WHERE storage_key IS NOT NULL AND storage_version_id IS NOT NULL AND sha256 IS NOT NULL
+      ORDER BY storage_key")
+  N_OBJECTS=$(printf '%s\n' "$LIST" | grep -c '|' || true)
+  N_OBJECTS=${N_OBJECTS:-0}
+  if [ "$N_OBJECTS" -eq 0 ]; then
+    echo "[drill] no platform artifacts in backup set; object verify skipped"
+  else
+    LIST_FILE="$(mktemp)"
+    printf '%s\n' "$LIST" > "$LIST_FILE"
+    chmod 644 "$LIST_FILE"
+    S3_SCHEME="https"
+    [ "${OBJC_S3_USE_SSL:-true}" = "false" ] && S3_SCHEME="http"
+    docker run --rm --entrypoint /bin/sh \
+      -e S3_SCHEME="$S3_SCHEME" -e S3_EP="$OBJC_S3_ENDPOINT" -e S3_AK="$OBJC_S3_ACCESS_KEY" \
+      -e S3_SK="$OBJC_S3_SECRET_KEY" -e S3_BUCKET="$OBJC_S3_BUCKET" \
+      -v "$LIST_FILE:/list.txt:ro" "$MC_IMAGE" -c '
+      set -u
+      # 不走 mc alias set：它会用随机 bucket 做 location 探测，OSS 上该子域不存在直接 DNS 失败。
+      # 预写配置 + virtual-host 风格（path off），只访问真实 bucket。
+      mkdir -p /tmp/mc
+      cat > /tmp/mc/config.json <<EOF
+{"version":"10","aliases":{"src":{"url":"$S3_SCHEME://$S3_EP","accessKey":"$S3_AK","secretKey":"$S3_SK","api":"S3v4","path":"off"}}}
+EOF
+      export MC_CONFIG_DIR=/tmp/mc
+      ok=0; bad=0
+      while IFS="|" read -r key vid sha bytes; do
+        [ -z "${key:-}" ] && continue
+        if ! mc cat --version-id "$vid" "src/$S3_BUCKET/$key" > /tmp/obj 2>/tmp/mc.err; then
+          echo "FAIL $key (version $vid): $(head -1 /tmp/mc.err)"
+          bad=$((bad+1)); continue
+        fi
+        got=$(sha256sum /tmp/obj | cut -d" " -f1)
+        size=$(wc -c < /tmp/obj | tr -d " ")
+        if [ "$got" != "$sha" ]; then
+          echo "FAIL $key: sha256 $got != $sha"
+          bad=$((bad+1))
+        elif [ -n "$bytes" ] && [ "$size" != "$bytes" ]; then
+          echo "FAIL $key: size $size != $bytes"
+          bad=$((bad+1))
+        else
+          echo "OK   $key ($size bytes)"
+          ok=$((ok+1))
+        fi
+      done < /list.txt
+      rm -f /tmp/obj /tmp/mc.err
+      echo "OBJECTS ok=$ok bad=$bad"
+      [ "$bad" -eq 0 ] || exit 1'
+    rm -f "$LIST_FILE"
+    echo "[drill] objects verified: $N_OBJECTS, sha256 all match"
+  fi
 fi
 
 # 4) 内容级抽查：恢复库中 artifact 行数（首次录入前允许为 0）
