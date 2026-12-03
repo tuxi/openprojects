@@ -80,7 +80,7 @@ export default async function DiscoverPage({
           <h1 className="discover-title">
             {t.slogan.slice(0, -1)}<span className="text-accent-600">{t.slogan.slice(-1)}</span>
           </h1>
-          <p className="mt-2 max-w-[47ch] text-sm leading-relaxed text-ink-600 md:text-base">{t.sloganSub}</p>
+          <p className="mt-2 max-w-[47ch] text-sm leading-relaxed text-ink-600 md:text-base">{t.brandTagline}</p>
         </div>
         <DiscoverSearch locale={locale} params={pm} />
       </section>

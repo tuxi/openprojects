@@ -1,5 +1,19 @@
+import type { Metadata } from "next";
 import { Header } from "@/components/Header";
-import { getDict } from "@/lib/i18n";
+import { brandCampaign, getDict } from "@/lib/i18n";
+
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale } = await params;
+  const t = getDict(locale);
+  const title = `objc.com — ${t.slogan}`;
+  const description = `${t.brandTagline} ${brandCampaign}`;
+
+  return {
+    title: { default: title, template: "%s · objc.com" },
+    description,
+    openGraph: { title, description, siteName: "objc.com" },
+  };
+}
 
 export default async function LocaleLayout({
   children,

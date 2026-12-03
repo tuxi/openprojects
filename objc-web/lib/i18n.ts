@@ -1,9 +1,10 @@
 export type Locale = "zh-Hans" | "en";
 
+export const brandCampaign = "Explore software. Create with AI.";
+
 export type Dict = {
   brandTagline: string;
   slogan: string;
-  sloganSub: string;
   icpLicense: string;
   searchPlaceholder: string;
   navDiscover: string;
@@ -101,11 +102,10 @@ export type Dict = {
 
 export const dict: Record<string, Dict> = {
   "zh-Hans": {
-    brandTagline: "软件项目市场",
+    brandTagline: "面向 AI 时代软件创造者的项目探索平台。",
     slogan: "不必从零开始。",
-    sloganSub: "发现项目，探索源码，创造属于自己的产品。",
     icpLicense: "京ICP备19030687号-2",
-    searchPlaceholder: "搜索项目、语言或框架…",
+    searchPlaceholder: "搜索项目名称…",
     navDiscover: "发现",
     navLibrary: "我的项目库",
     signIn: "登录",
@@ -214,11 +214,10 @@ export const dict: Record<string, Dict> = {
     },
   },
   en: {
-    brandTagline: "The Project Marketplace",
+    brandTagline: "A project exploration platform for software creators in the AI era.",
     slogan: "Don't start from scratch.",
-    sloganSub: "Discover projects. Explore source code. Build your own.",
     icpLicense: "京ICP备19030687号-2",
-    searchPlaceholder: "Search projects, languages, frameworks…",
+    searchPlaceholder: "Search by project name…",
     navDiscover: "Discover",
     navLibrary: "Library",
     signIn: "Sign in",

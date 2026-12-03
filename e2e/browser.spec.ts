@@ -205,8 +205,19 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await expect(page.getByRole("heading", { name: "我的项目库" })).toBeVisible();
 
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${WEB_URL}/en`);
+  await expect(page).toHaveTitle("objc.com — Don't start from scratch.");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    "content",
+    "A project exploration platform for software creators in the AI era. Explore software. Create with AI.",
+  );
   await page.goto(`${WEB_URL}/zh-Hans`);
-  const search = page.getByPlaceholder("搜索项目、语言或框架…");
+  await expect(page).toHaveTitle("objc.com — 不必从零开始。");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    "content",
+    "面向 AI 时代软件创造者的项目探索平台。 Explore software. Create with AI.",
+  );
+  const search = page.getByRole("searchbox", { name: "搜索", exact: true });
   await expect(page.getByTitle("按 / 聚焦搜索")).toBeVisible();
   await page.keyboard.press("/");
   await expect(search).toBeFocused();
