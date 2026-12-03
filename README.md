@@ -1,22 +1,22 @@
 # OpenProjects
 
-> **objc.com — The Project Marketplace**
+> **objc.com**
 > Don't start from scratch. ／ 不必从零开始。
 
-发现项目，探索源码，创造属于自己的产品。
+面向 AI 时代软件创造者的项目探索平台。
 
 ---
 
 ## 这是什么
 
-一个软件项目的**发现、展示、分享、体验与交易**平台，不是源码商城。
+在 objc.com，创造者可以展示真实的软件成果，探索者可以观察、比较和体验项目，为下一次原创或改造找到具体参照。源码、试玩和商业授权是平台支持继续创造的不同方式。
 
 - 允许完整商业项目，也允许半个模块的示例工程；
 - 允许在最新 Xcode 上跑通的项目，也允许十年前跑不动、需要迁移的老项目；
 - **不按「类型」分类项目**：免费源码、付费源码、开源外链、试玩、商业授权是五种可以**同时存在**的能力，一个项目可以只有其中一种，也可以逐步长出新的；
 - **不允许的是不诚实**：描述、版本环境、验证状态、已知问题必须可核对。
 
-差异化不在「卖源码」，在「把每个项目的真实状态说清楚」。规范见 `docs/PROJECT_STANDARD.md`。
+长期方向见[产品愿景](docs/PRODUCT_VISION.md)。项目如何呈现真实成果、完成度与授权条件，见[项目发布与真实性规范](docs/PROJECT_STANDARD.md)。
 
 ---
 
@@ -27,8 +27,9 @@
 | 内部项目名 | **OpenProjects** |
 | 对外品牌 | **objc.com** |
 | 官方域名 | objc.com |
-| 英文定位 | Project Marketplace |
-| 中文定位 | 软件项目交易与分享平台 |
+| 英文定位 | A project exploration platform for software creators in the AI era. |
+| 中文定位 | 面向 AI 时代软件创造者的项目探索平台。 |
+| 品牌宣传 | Explore software. Create with AI. |
 | 英文 Slogan | Don't start from scratch. |
 | 中文 Slogan | 不必从零开始。 |
 | 前端工程 | `objc-web` |
@@ -76,12 +77,15 @@ P0 明确不引入：Kubernetes、Kafka、Elasticsearch、微服务拆分。
 
 ## 文档索引
 
+[产品愿景](docs/PRODUCT_VISION.md) 指导长期产品方向，[PRD](docs/PRD.md) 定义阶段性需求和验收，[PROJECT_STANDARD](docs/PROJECT_STANDARD.md) 负责项目真实性、资料与发布标准。本 README 提供项目介绍、工程入口和文档索引。
+
 | 文档 | 内容 | 状态 |
 |------|------|------|
+| [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md) | 产品愿景、正式定位与长期原则 | 已评审确认 |
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | 核心数据模型、解耦形态、多语言、DDL、不可变约束（DB-01~24） | v0.3 待评审 |
 | [`docs/PROJECT_STANDARD.md`](docs/PROJECT_STANDARD.md) | 发布与真实性规范、条件必填、验证三维度、PS-1xx~7xx | v0.2 待评审 |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 三端架构、模块边界、P0 范围与扩展点、部署 | v0.1 |
-| [`docs/PRD.md`](docs/PRD.md) | 产品需求文档（以垂直切片为 P0 范围） | v0.1 |
+| [`docs/PRD.md`](docs/PRD.md) | 阶段性产品需求、P0 验收及 Public Beta 探索验证 | v0.2 |
 | [`docs/LEGAL.md`](docs/LEGAL.md) | 授权、退款、责任、备案与支付合规（待法务确认） | v0.1 |
 | [`docs/SQLC_MIGRATION.md`](docs/SQLC_MIGRATION.md) | 手写 SQL → sqlc 分阶段迁移计划与冻结规则 | v0.1 |
 | [`PUBLIC_BETA_CHECKLIST.md`](PUBLIC_BETA_CHECKLIST.md) | Public Beta 上线验收清单（部署/安全/备份/合规） | v0.1 |
