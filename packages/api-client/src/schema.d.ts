@@ -1472,7 +1472,7 @@ export interface operations {
         parameters: {
             query?: {
                 locale?: components["schemas"]["Locale"];
-                /** @description 标题/别名模糊匹配（pg_trgm） */
+                /** @description 成果搜索，空白分词后全部词须命中，匹配标题、简介、详细描述、已实现功能、分类及标签词表。排序为完整标题、标题包含全部词、简介和词表命中、正文补足，同级沿用 sort。 */
                 q?: string;
                 /** @description 分类 slug */
                 category?: string;

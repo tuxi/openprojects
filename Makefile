@@ -134,3 +134,10 @@ prod-logs:
 
 backup:
 	./scripts/backup.sh
+
+# sqlc v1.29.0 is a build-time tool; runtime uses the checked-in pgx queries.
+SQLC ?= sqlc
+
+.PHONY: sqlc-gen
+sqlc-gen:
+	cd objc-server && $(SQLC) generate
