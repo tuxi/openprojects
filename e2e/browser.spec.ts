@@ -197,16 +197,26 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
 
   // Web：搜索、注册、领取、Library、下载并比对 SHA256
   await page.goto(`${WEB_URL}/zh-Hans/login`);
+  const webHeader = page.getByRole("banner");
+  await expect(webHeader.getByRole("link", { name: "登录", exact: true })).toBeVisible();
+  await expect(webHeader.getByRole("button", { name: "退出登录", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "没有账号？注册" }).click();
   await page.getByLabel("昵称").fill("Browser User");
   await page.getByLabel("邮箱").fill(USER_EMAIL);
   await page.getByLabel("密码（至少 8 位）").fill(USER_PASSWORD);
   await page.getByRole("button", { name: "注册并登录" }).click();
   await expect(page.getByRole("heading", { name: "我的项目库" })).toBeVisible();
+  await expect(webHeader.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+  await expect(webHeader.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("button", { name: "退出登录", exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(webHeader.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${WEB_URL}/en`);
   await expect(page).toHaveTitle("objc.com — Don't start from scratch.");
+  await expect(webHeader.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(webHeader.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     "content",
     "A project exploration platform for software creators in the AI era. Explore software. Create with AI.",
@@ -289,6 +299,34 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   });
   expect(replay.status()).toBe(401);
   expect((await page.request.get(`${WEB_URL}/api/v1/me`)).status()).toBe(200);
+
+  await page.goto(`${WEB_URL}/zh-Hans/library`);
+  const signOut = webHeader.getByRole("button", { name: "退出登录", exact: true });
+  const logoutAPI = "**/api/v1/auth/logout";
+  await page.route(logoutAPI, (route) => route.fulfill({ status: 503 }));
+  await signOut.click();
+  await expect(webHeader.getByRole("alert")).toHaveText("退出登录失败，请重试。");
+  await expect(signOut).toBeEnabled();
+  expect((await page.request.get(`${WEB_URL}/api/v1/me`)).status()).toBe(200);
+  await page.unroute(logoutAPI);
+
+  await signOut.click();
+  await expect(page).toHaveURL(`${WEB_URL}/zh-Hans`);
+  const signIn = webHeader.getByRole("link", { name: "登录", exact: true });
+  await expect(signIn).toBeVisible();
+  await expect(signOut).toHaveCount(0);
+  const userReplay = await page.request.get(`${WEB_URL}/api/v1/me`, {
+    headers: { Cookie: `objc_session=${userSession!.value}` },
+  });
+  expect(userReplay.status()).toBe(401);
+
+  await signIn.click();
+  await page.getByLabel("邮箱").fill(USER_EMAIL);
+  await page.getByLabel("密码（至少 8 位）").fill(USER_PASSWORD);
+  await page.getByRole("main").getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(`${WEB_URL}/zh-Hans/library`);
+  await expect(signOut).toBeVisible();
+  await expect(signIn).toHaveCount(0);
 });
 
 test("Library 外部渠道只在签发成功后展示提取码", async ({ page }) => {

@@ -109,26 +109,14 @@ export function LibraryClient({ locale }: { locale: string }) {
     }
   }
 
-  async function logout() {
-    setMessage("");
-    try {
-      const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" });
-      if (!response.ok) throw new Error("Sign-out request failed");
-      window.location.assign(`/${locale}`);
-    } catch {
-      setMessage(ui.networkError);
-    }
-  }
-
   const states: Record<LibraryItem["download_state"], string> = {
     available: ui.available, project_delisted: ui.projectDelisted, release_disabled: ui.releaseDisabled, blocked: ui.blocked,
   };
 
   return (
     <div className="pt-6 sm:pt-10">
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-ink-200 pb-4">
+      <header className="mb-5 border-b border-ink-200 pb-4">
         <h1 className="page-title !text-[clamp(2rem,4.5vw,3.6rem)]">{t.navLibrary}</h1>
-        {status === "ready" ? <button type="button" onClick={logout} className="ui-button">{ui.signOut}</button> : null}
       </header>
 
       {message ? <p role="alert" className="mb-3 rounded-lg bg-ink-50 px-3 py-2 text-sm text-red-700">{message}</p> : null}
