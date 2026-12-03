@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { EditSearch, MobileFilters } from "@/components/DiscoverActions";
 import { DiscoverSearch } from "@/components/DiscoverSearch";
-import { FilterPanel, hrefWith, toParamMap, type ParamMap } from "@/components/FilterPanel";
+import { clearFiltersHref, filterKeys, FilterPanel, hrefWith, toParamMap, type ParamMap } from "@/components/FilterPanel";
 import { ProjectCard } from "@/components/ProjectCard";
 import { listCategories, listProjects, listTags } from "@/lib/api";
 import { getDict, lex, uiCopy } from "@/lib/i18n";
@@ -57,7 +58,6 @@ export default async function DiscoverPage({
   const ui = uiCopy(locale);
   const l = lex(locale);
   const sort = pm.sort?.[0] ?? "";
-  const filterKeys = ["platform", "language", "framework", "form", "availability", "maintenance", "maturity", "build", "updated"] as const;
   const labels: Record<(typeof filterKeys)[number], Record<string, string>> = {
     platform: {}, language: {}, framework: {}, form: l.form, availability: l.availability,
     maintenance: l.maintenance, maturity: l.maturity, build: l.build,
@@ -70,6 +70,11 @@ export default async function DiscoverPage({
     key: `${key}:${value}`, label: labels[key][value] ?? value,
     href: hrefWith(locale, pm, key, key === "updated" ? null : value),
   })));
+  // Use titles actually returned by the catalog as examples, within the current category.
+  const examples = !unavailable && items.length === 0 && pm.q?.[0] && selected.length === 0
+    ? (await listProjects({ locale, category: pm.category?.[0], sort: pm.sort?.[0] })).items.slice(0, 3)
+    : [];
+
   const tabs = [{ slug: "", name: t.allProjects }, ...categories];
   const sortOptions = [{ value: "", name: t.sortLatest }, { value: "featured", name: t.sortFeatured }];
 
@@ -108,16 +113,11 @@ export default async function DiscoverPage({
           </aside>
 
           <div className="project-results">
-            <details className="mb-2 rounded-lg border border-ink-200 md2:hidden">
-              <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm font-semibold">
-                {t.filters}
-                {selected.length > 0 ? <span className="tag">{selected.length}</span> : null}
-                <span className="ml-auto text-ink-400" aria-hidden="true">⌄</span>
-              </summary>
+            <MobileFilters locale={locale} activeCount={selected.length}>
               <FilterPanel locale={locale} tags={tags} params={pm} variant="sheet" />
-            </details>
+            </MobileFilters>
 
-            <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2 text-[13px] text-ink-600">
+            <div id="discover-results" tabIndex={-1} className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2 text-[13px] text-ink-600">
               <span role="status">{unavailable ? "" : t.projectUnit(total)}</span>
               <div className="flex items-center gap-2">
                 <span>{t.sortLabel}</span>
@@ -153,7 +153,23 @@ export default async function DiscoverPage({
               <div className="design-state">
                 <h3 className="text-lg font-semibold">{t.emptyTitle}</h3>
                 <p className="mt-2 text-sm text-ink-600">{t.emptyBody}</p>
-                <Link href={`/${locale}`} className="ui-button mt-4">{t.reset}</Link>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <EditSearch label={ui.editSearch} />
+                  {selected.length > 0 ? <a href={`${clearFiltersHref(locale, pm)}#discover-results`} className="ui-button">{ui.clearFilters}</a> : null}
+                </div>
+                {examples.length > 0 ? (
+                  <div className="mt-4">
+                    <p className="text-xs text-ink-600">{ui.searchExamples}</p>
+                    <ul className="mt-1 flex flex-wrap justify-center gap-x-4">
+                      {examples.map(project => (
+                        <li key={project.id}>
+                          <a className="inline-flex min-h-11 items-center text-sm text-accent-600 underline-offset-2 hover:underline"
+                            href={withParam(locale, pm, { q: project.title })}>{project.title}</a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             ) : (
               <div className="project-grid">

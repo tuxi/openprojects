@@ -35,6 +35,7 @@ export function DiscoverSearch({ locale, params }: { locale: string; params: Par
       </svg>
       <input
         key={params.q?.[0] ?? ""}
+        id="discover-query"
         ref={input}
         name="q"
         type="search"

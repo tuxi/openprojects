@@ -227,8 +227,38 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.screenshot({ path: testInfo.outputPath("discover-mobile.png"), fullPage: true });
+  const filtered = new URLSearchParams({ q: TITLE, category: "tools", sort: "featured", platform: "macos", language: "go" });
+  await page.goto(`${WEB_URL}/zh-Hans?${filtered}`);
+  await expect(projectLink).toBeVisible();
+  await webHeader.getByRole("link", { name: "切换到英文" }).click();
+  await expect(page).toHaveURL(`${WEB_URL}/en?${filtered}`);
+  await expect(page.getByRole("searchbox", { name: "Search", exact: true })).toHaveValue(TITLE);
+  await webHeader.getByRole("link", { name: "Switch to Chinese" }).click();
+  await expect(page).toHaveURL(`${WEB_URL}/zh-Hans?${filtered}`);
+
+  const mobileFilters = page.locator("details").filter({ has: page.getByRole("button", { name: "查看结果", includeHidden: true }) }).first();
+  await mobileFilters.locator("summary").first().click();
+  await expect(mobileFilters.locator('a[aria-current="true"]').filter({ hasText: "macOS" })).toBeVisible();
+  await mobileFilters.getByRole("button", { name: "查看结果" }).click();
+  await expect(page.locator("#discover-results")).toBeFocused();
+  await mobileFilters.locator("summary").first().click();
+  await mobileFilters.getByRole("link", { name: "清除筛选", exact: true }).click();
+  await expect(page).toHaveURL(`${WEB_URL}/zh-Hans?${new URLSearchParams({ q: TITLE, category: "tools", sort: "featured" })}#discover-results`);
+
+  await search.fill("unmatched ux review intent");
+  await search.press("Enter");
+  await page.getByRole("button", { name: "修改搜索词" }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("unmatched ux review intent");
+  await page.getByRole("link", { name: TITLE, exact: true }).click();
+  await expect(search).toHaveValue(TITLE);
+  await expect(projectLink).toHaveAttribute("href", `/zh-Hans/projects/${SLUG}`);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await projectLink.click();
+  await expect(page.getByRole("heading", { name: "体验与验证" })).toBeVisible();
+  await expect(page.getByText("当前暂无可用试玩入口")).toBeVisible();
+  await expect(page.getByRole("link", { name: /验证信息对应 v1.0.0/ })).toHaveAttribute("href", "#project-verification");
+  await expect(page.locator("#project-verification")).toContainText("最近运行验证");
 
   const mediaButton = page.getByRole("button", { name: "查看原图", exact: true });
   await expect(mediaButton).toBeVisible();

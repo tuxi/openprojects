@@ -37,21 +37,20 @@ export function ProjectCard({ project, locale }: { project: ProjectSummary; loca
         </div>
 
         <div className="flex flex-1 flex-col pt-2 sm:pt-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px] font-medium text-ink-600">
-            <span>{form}</span>
-            {level !== "L0" ? <span title={l.level[level] ?? level}>{l.levelShort[level] || level}</span> : null}
-          </div>
-          <h3 id={titleId} className="mt-0.5 line-clamp-2 break-words text-[15px] font-semibold leading-tight tracking-tight group-hover:text-accent-600 sm:text-xl">
+          <h3 id={titleId} className="line-clamp-2 break-words text-[15px] font-semibold leading-tight tracking-tight group-hover:text-accent-600 sm:text-xl">
             {project.title}
           </h3>
-          {project.tagline ? <p className="mb-2 mt-1 line-clamp-2 break-words text-xs leading-relaxed text-ink-600 sm:text-[13px]">{project.tagline}</p> : null}
-          <div className="mt-auto grid gap-0.5 border-t border-ink-200 pt-1.5 text-[10px] text-ink-400 sm:flex sm:flex-wrap sm:justify-between sm:gap-x-2 sm:text-[11px]">
-            {tech ? <span className="break-words">{tech}</span> : null}
-            <span className="font-semibold text-ink-900">{l.availabilityShort[availabilityOf(project)]}</span>
+          {project.tagline ? <p className="mb-2 mt-1 line-clamp-2 break-words text-xs leading-relaxed text-ink-700 sm:text-[13px]">{project.tagline}</p> : null}
+          <div className="mt-auto flex flex-wrap gap-x-2 gap-y-0.5 border-t border-ink-200 pt-1.5 text-[11px] leading-5 text-ink-600">
+            {form ? <span>{form}</span> : null}
+            {tech ? <span className="min-w-0 break-words">{tech}</span> : null}
+            {level !== "L0" ? <span title={l.level[level] ?? level}>{l.levelShort[level] || level}</span> : null}
           </div>
-          <div className="mt-1 flex flex-wrap justify-between gap-x-2 text-[10px] text-ink-400 sm:text-[11px]">
+          <div className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] leading-5 text-ink-500 sm:text-[11px]">
+            {project.has_demo ? <span>{l.availability.demo}</span> : null}
+            {availabilityOf(project) !== "demo" ? <span>{l.availabilityShort[availabilityOf(project)]}</span> : null}
             <span>{l.maintenance[project.maintenance_status] ?? project.maintenance_status}</span>
-            {project.latest_release ? <span className="mono">v{project.latest_release.version}</span> : null}
+            {project.latest_release ? <span className="mono ml-auto">v{project.latest_release.version}</span> : null}
           </div>
         </div>
       </Link>

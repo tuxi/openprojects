@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
+import { LocaleSwitch } from "./LocaleSwitch";
 import { usePathname } from "next/navigation";
 import { AccountMenu } from "./AccountMenu";
 import { getDict, uiCopy } from "@/lib/i18n";
@@ -11,7 +13,6 @@ export function Header({ locale }: { locale: string }) {
   const pathname = usePathname();
   const root = `/${locale}`;
   const library = `${root}/library`;
-  const nextLocale = locale === "en" ? "zh-Hans" : "en";
   const localizedPath = pathname.startsWith(root) ? pathname.slice(root.length) : "";
   const isDiscover = pathname === root || pathname.startsWith(`${root}/projects/`);
   return (
@@ -29,9 +30,9 @@ export function Header({ locale }: { locale: string }) {
           </Link>
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-4">
-          <Link href={`/${nextLocale}${localizedPath}`} lang={nextLocale} aria-label={ui.switchLanguage} className="whitespace-nowrap text-xs font-semibold text-ink-600 hover:text-ink-900">
-            {locale === "en" ? "中文" : "EN"}
-          </Link>
+          <Suspense fallback={<span aria-hidden="true" className="w-5" />}>
+            <LocaleSwitch locale={locale} path={localizedPath} />
+          </Suspense>
           <AccountMenu locale={locale} />
         </div>
       </div>

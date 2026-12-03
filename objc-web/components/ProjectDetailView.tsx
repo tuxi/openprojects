@@ -56,6 +56,16 @@ export function ProjectDetailView({
 
   const latest = project.releases[0];
   const ui = uiCopy(locale);
+  const demoOffers = project.offers.filter(offer => offer.delivery_type === "demo");
+  const externalDemo = demoOffers.find(offer => {
+    if (offer.access_policy !== "public" || !offer.external_url || !URL.canParse(offer.external_url)) return false;
+    return ["https:", "http:"].includes(new URL(offer.external_url).protocol);
+  });
+  const packageDemo = demoOffers.some(offer => offer.access_policy === "login" && offer.artifact_count > 0);
+  const demoAvailable = !previewToken && !project.download_blocked;
+  const demoNote = demoAvailable
+    ? externalDemo ? null : packageDemo ? ui.demoSignIn : ui.noDemo
+    : ui.demoBlocked;
   const showMobileAccess = !previewToken && !project.download_blocked && project.offers.some((o) => o.access_policy === "login" || (o.access_policy === "public" && o.external_url));
   const toolTags = orderTags(project.tags);
   // 首屏只回答「是什么平台上的东西」，语言/框架留给技术规格
@@ -73,20 +83,20 @@ export function ProjectDetailView({
     notices.push({
       label: d.unmaintained,
       text: `${
-        latest?.released_at ? `最后更新 ${fmtDate(latest.released_at)} · ` : ""
-      }可能无法在最新环境运行，使用前请先看已知问题`,
+        latest?.released_at ? `${ui.noticesLastUpdated} ${fmtDate(latest.released_at)} · ` : ""
+      }${ui.noticesOutdated}`,
     });
   }
   if (hasHistorical && project.forms.includes("historical")) {
     notices.push({
       label: d.historicalNote,
       text: envText
-        ? `原环境 ${envText}，当前环境可能无法直接构建`
-        : "原环境未在版本信息中登记，详见展示资料",
+        ? `${ui.noticesHistoricalEnv} ${envText} · ${ui.noticesHistoricalBuild}`
+        : ui.noticesHistoricalUnknown,
     });
   }
   if (project.download_blocked) {
-    notices.push({ label: d.blocked, text: project.download_blocked_reason ?? "平台正在核查" });
+    notices.push({ label: d.blocked, text: project.download_blocked_reason ?? ui.noticesBlocked });
   }
 
   return (
@@ -170,6 +180,29 @@ export function ProjectDetailView({
 
       <div className="detail-grid mt-4 sm:mt-6">
           <section className="detail-media">
+            <div className="mb-4 rounded-lg border border-ink-200 bg-ink-50 px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h2 className="text-sm font-semibold">{ui.experienceEvidence}</h2>
+                {demoAvailable && externalDemo?.external_url ? (
+                  <a href={externalDemo.external_url} target="_blank" rel="noopener noreferrer nofollow" className="ui-button !min-h-10 !text-xs">
+                    {ui.tryDemo} <span aria-hidden="true">↗</span>
+                  </a>
+                ) : demoAvailable && packageDemo ? (
+                  <a href="#project-access" className="ui-button !min-h-10 !text-xs">{ui.demoPackage}</a>
+                ) : null}
+              </div>
+              <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-ink-600">
+                {demoNote ? <li>{demoNote}</li> : null}
+                {items[0] ? <li>{l.purpose[items[0].purpose]}</li> : null}
+                <li>
+                  {latest ? (
+                    <a href="#project-verification" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-900">
+                      {ui.evidenceVersion} v{latest.version} · {latest.display_level === "L0" ? t.unverifiedShort : l.level[latest.display_level]}
+                    </a>
+                  ) : ui.noEvidenceRelease}
+                </li>
+              </ul>
+            </div>
             <SectionTitle>
               {d.gallery} · {items.length}
             </SectionTitle>
@@ -263,14 +296,14 @@ export function ProjectDetailView({
             </div>
           </section>
 
-          <section className="border-t border-ink-200 pt-4">
+          <section id="project-verification" className="scroll-mt-4 border-t border-ink-200 pt-4">
             <SectionTitle boxed>{t.truth}</SectionTitle>
             <div className="flex flex-col gap-1.5 py-2 text-xs leading-5 text-ink-600">
-              {latest ? <VerificationFacts r={latest} t={t} d={d} l={l} /> : null}
+              {latest ? <VerificationFacts r={latest} t={t} d={d} l={l} locale={locale} /> : null}
               <p className="border-t border-ink-100 pt-1.5">{d.truth1}</p>
               <p>{d.truth2}</p>
-              {project.source_origin_note ? <p>权属：{project.source_origin_note}</p> : null}
-              {project.license_note ? <p>依赖说明：{project.license_note}</p> : null}
+              {project.source_origin_note ? <p>{ui.ownershipNote} · <span lang={contentLocale}>{project.source_origin_note}</span></p> : null}
+              {project.license_note ? <p>{ui.dependencyNote} · <span lang={contentLocale}>{project.license_note}</span></p> : null}
             </div>
           </section>
 
@@ -336,40 +369,42 @@ function VerificationFacts({
   t,
   d,
   l,
+  locale,
 }: {
   r: Release;
   t: ReturnType<typeof getDict>;
   d: ReturnType<typeof getDict>["detail"];
   l: ReturnType<typeof lex>;
+  locale: string;
 }) {
   const v = r.verification;
-  const env = Object.entries(v?.latest_build?.environment ?? {})
-    .map(([k, val]) => `${k} ${String(val)}`)
-    .slice(0, 2)
-    .join(" · ");
+  const ui = uiCopy(locale);
+  const resultText = { pass: ui.verifiedPass, fail: ui.verifiedFail, unknown: ui.verifiedInconclusive, skipped: ui.verifiedSkipped };
+  const envText = (env?: Record<string, string>) => Object.entries(env ?? {}).map(([key, value]) => `${key} ${value}`).join(" · ");
+  const results = [
+    { label: ui.latestBuildEvidence, record: v?.latest_build, env: envText(v?.latest_build?.environment) },
+    { label: ui.latestRunEvidence, record: v?.latest_run, env: "" },
+  ];
 
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-1">
       <span>
-        <span className="text-ink-400">{d.declared}</span> · {l.build[r.build_status] ?? r.build_status} /{" "}
+        <span className="text-ink-500">{d.declared}</span> · {l.build[r.build_status] ?? r.build_status} /{" "}
         {l.runtime[r.runtime_status] ?? r.runtime_status}
       </span>
       <span>
-        <span className="text-ink-400">{d.platformVerified}</span> ·{" "}
-        {!v || v.display_level === "L0" ? (
-          t.unverifiedShort
-        ) : (
-          <>
-            {l.level[v.display_level] ?? v.display_level}
-            {v.latest_build ? ` · ${env || "—"} · ${fmtDate(v.latest_build.at)}` : ""}
-            {v.is_stale ? ` · ${t.stale}` : ""}
-          </>
-        )}
+        <span className="text-ink-500">{ui.displayLevel}</span> · {r.display_level === "L0" ? t.unverifiedShort : l.level[r.display_level]}
+        {v?.is_stale ? ` · ${t.stale}` : ""}
       </span>
+      {results.map(({ label, record, env }) => (
+        <span key={label}>
+          <span className="text-ink-500">{label}</span> · {record?.result ? resultText[record.result] : ui.verifiedUnknown}
+          {env ? ` · ${env}` : ""}{record?.at ? ` · ${fmtDate(record.at)}` : ""}
+        </span>
+      ))}
       {v && v.historical_build_pass_envs.length > 0 ? (
         <span>
-          <span className="text-ink-400">{d.historicalPass}</span> · {v.historical_build_pass_envs.length}{" "}
-          {d.envUnit} · {d.firstPass} {fmtDate(v.first_build_pass_at)}
+          <span className="text-ink-500">{d.historicalPass}</span> · {v.historical_build_pass_envs.map(envText).join(" / ")} · {d.firstPass} {fmtDate(v.first_build_pass_at)}
         </span>
       ) : null}
     </div>
@@ -420,7 +455,7 @@ function ReleaseRow({
 
           <div className="flex flex-col gap-0.5 text-[11px] leading-5 text-ink-600">
             <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{t.truth}</span>
-            <VerificationFacts r={r} t={t} d={d} l={l} />
+            <VerificationFacts r={r} t={t} d={d} l={l} locale={locale} />
           </div>
         </div>
 
