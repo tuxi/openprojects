@@ -285,6 +285,7 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
     await expect(trigger).toBeFocused();
     await expect(webHeader.getByText(USER_EMAIL)).toBeHidden();
     await trigger.click();
+    await expect(trigger).toBeFocused();
     await page.mouse.click(6, viewport.height - 4);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
   }

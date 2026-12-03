@@ -91,7 +91,11 @@ function SignedIn({ user, locale }: { user: User; locale: string }) {
       trigger.current?.focus();
     }}>
       <button ref={trigger} type="button" className="account-trigger" aria-label={ui.accountMenu}
-        aria-controls={panelId} aria-expanded={open} onClick={() => setOpenedAt(open ? null : pathname)}>
+        aria-controls={panelId} aria-expanded={open} onClick={(event) => {
+          // Safari does not focus buttons after a pointer click.
+          if (!open) event.currentTarget.focus({ preventScroll: true });
+          setOpenedAt(open ? null : pathname);
+        }}>
         <span className="account-avatar" aria-hidden="true">{initial}</span>
         <span className="hidden max-w-32 truncate sm:block">{name}</span>
         <svg aria-hidden="true" className="hidden h-3 w-3 shrink-0 sm:block" viewBox="0 0 16 16" fill="none">
