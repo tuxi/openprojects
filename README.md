@@ -205,7 +205,7 @@ PW_CHANNEL=chrome make browser-e2e
 - Web/Admin 不再手写 API DTO；类型统一来自 `packages/api-client`。
 
 **已知偏差（刻意，不是遗漏）**
-1. sqlc 尚未落地：当前为参数化手写 SQL。已冻结新增手写查询，迁移计划见 [`docs/SQLC_MIGRATION.md`](docs/SQLC_MIGRATION.md)；Public Beta 前不全量重写，P1 前完成分模块迁移。
+1. sqlc 已用于项目发现的搜索分页和摘要查询。其他查询按计划分批迁移，详见 [`docs/SQLC_MIGRATION.md`](docs/SQLC_MIGRATION.md)；Public Beta 前不全量重写，P1 前完成分模块迁移。
 2. 授权条款在线编辑未做（条款不可变，P0 只读选择预置模板）；分类选择、保存、预览、发布已可用。预览为 Web 详情页同源渲染（`noindex` + 30 分钟 token）。
 3. 并发扇出上限：单次发布同步写权益快照，超过 1 万条需改异步（DATA_MODEL 8.10.1 已写明边界）。
 

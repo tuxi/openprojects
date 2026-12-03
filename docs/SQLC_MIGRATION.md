@@ -9,8 +9,8 @@
 
 ## 1. 当前事实
 
-- 当前**没有** `sqlc.yaml`，也没有生成查询代码。
-- `catalog`、`admin`、`library`、`identity`、`publishcheck` 均使用参数化手写 SQL（pgx）。
+- 项目列表的搜索分页与摘要已由 `objc-server/sqlc.yaml` 生成，服务端使用仓库内提交的 pgx 查询。
+- 其余 `catalog` 查询及 `admin`、`library`、`identity`、`publishcheck` 保持现有参数化 SQL。
 - 手写 SQL 已通过 20 项真实 PostgreSQL + MinIO 集成测试，P0 功能可用。
 - 结论：**不立即整体重写**，但**不允许长期维持两套数据访问体系**。
 
@@ -27,17 +27,17 @@
 
 ## 3. 分阶段计划
 
-### Phase 0 — 冻结（当前）
+### Phase 0 — 冻结
 
 - 本文件与 `AGENTS.md` 同步规则：新增查询必须走 sqlc。
 - 现有手写查询标记为遗留，不因迁移而改变行为。
 - 不引入 sqlc 运行时依赖；仅增加生成工具链。
 
-### Phase 1 — `catalog` 读路径（Public Beta 后第一优先）
+### Phase 1 — `catalog` 读路径（已启动）
 
 迁移范围：
 
-- `List` 的多维筛选与分页
+- `List` 的成果搜索、多维筛选、分页及摘要主要查询已迁移
 - `Get` / `PreviewByID` 详情
 - `loadMedia`、`loadOffers`、`loadReleases`、`loadTags`
 - `Categories`、`Tags`
@@ -82,3 +82,4 @@
 | 日期 | 阶段 | 结果 |
 |------|------|------|
 | 2026-12-01 | Phase 0 | 完成决策与规则冻结；尚未引入 sqlc 配置 |
+| 2026-12-03 | Phase 1 | 成果搜索随项目列表查询迁移。用固定版本 sqlc v1.29.0 执行 `make sqlc-gen`，其余查询留待分批迁移。 |
