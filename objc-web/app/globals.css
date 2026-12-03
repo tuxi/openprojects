@@ -47,6 +47,13 @@
   .ui-primary { background: var(--brand); border-color: var(--brand); color: white; }
   .ui-primary:hover:not(:disabled) { background: var(--brand-hover); border-color: var(--brand-hover); }
   .ui-primary:active:not(:disabled) { background: var(--brand-pressed); border-color: var(--brand-pressed); }
+  .auth-input {
+    display: block; width: 100%; min-height: 44px; padding: .5rem .75rem;
+    border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--surface);
+    /* iOS Safari may magnify text fields below 16 px on focus. */
+    font-size: max(1rem, 16px); font-weight: 400; line-height: 1.5;
+  }
+  .auth-input:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
   .tag { @apply inline-flex items-center rounded-md bg-ink-100 px-2 py-0.5 text-[11px] font-medium leading-4 text-ink-600; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
   .page-title { font-size: clamp(2rem, 5vw, 4.3rem); font-weight: 770; letter-spacing: -.065em; line-height: 1.06; overflow-wrap: anywhere; }

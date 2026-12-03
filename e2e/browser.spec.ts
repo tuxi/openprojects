@@ -281,7 +281,22 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   const claim = page.getByRole("button", { name: "免费获取" });
   await claim.click();
   await expect(page).toHaveURL(`${WEB_URL}/zh-Hans/login?${new URLSearchParams({ next: `/zh-Hans/projects/${SLUG}#project-access` })}`);
+  await expect(webHeader.getByRole("link", { name: "objc.com" })).toBeVisible();
+  await expect(webHeader.getByRole("navigation")).toHaveCount(0);
+  await expect(webHeader.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
+  const emailField = page.getByLabel("邮箱");
+  await emailField.click();
+  await expect(emailField).toBeFocused();
+  await expect(emailField).toHaveCSS("font-size", "16px");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: testInfo.outputPath("login-mobile-focused.png") });
+
   await page.getByRole("button", { name: "没有账号？注册" }).click();
+  await webHeader.getByRole("link", { name: "切换到英文" }).click();
+  await expect(page.getByLabel("Display name")).toBeVisible();
+  await expect(page.getByLabel("Password (min 8)")).toHaveCSS("font-size", "16px");
+  await webHeader.getByRole("link", { name: "Switch to Chinese" }).click();
+  await expect(page.getByLabel("昵称")).toHaveCSS("font-size", "16px");
   await page.getByLabel("昵称").fill("Browser User");
   await page.getByLabel("邮箱").fill(USER_EMAIL);
   await page.getByLabel("密码（至少 8 位）").fill(USER_PASSWORD);

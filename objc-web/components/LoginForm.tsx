@@ -13,7 +13,7 @@ function Form({ locale }: { locale: string }) {
   const t = getDict(locale);
   const ui = uiCopy(locale);
 
-  const [mode, setMode] = useState<"login" | "register">(params.get("mode") === "register" ? "register" : "login");
+  const mode = params.get("mode") === "register" ? "register" : "login";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -52,41 +52,43 @@ function Form({ locale }: { locale: string }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-sm border border-ink-200 bg-white p-6">
-      <h1 className="text-[18px] font-medium text-ink-900">
+    <section aria-labelledby="auth-title" className="mx-auto w-full max-w-sm">
+      <h1 id="auth-title" className="text-[1.75rem] font-bold leading-tight tracking-tight text-ink-900">
         {mode === "login" ? t.signIn : ui.register}
       </h1>
-      <p className="mt-1 text-[12px] text-ink-400">
+      <p className="mt-2 text-sm leading-relaxed text-ink-600">
         {next.endsWith("#project-access") ? ui.authClaim : ui.authIntro}
       </p>
 
       {params.get("session") === "expired" ? <p role="status" className="mt-2 text-xs text-ink-600">{ui.sessionExpired}</p> : null}
 
-      <form onSubmit={submit} className="mt-5 flex flex-col gap-3">
+      <form onSubmit={submit} className="mt-5 flex flex-col gap-3.5 sm:mt-6">
         {mode === "register" ? (
-          <label className="text-[12px] text-ink-600">
+          <label className="block text-sm font-semibold text-ink-900">
             {ui.authDisplayName}
             <input
               autoComplete="nickname"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
-              className="mt-1 w-full border border-ink-200 px-2 py-1.5 text-[13px] outline-none focus:border-ink-400"
+              className="auth-input mt-1.5"
             />
           </label>
         ) : null}
-        <label className="text-[12px] text-ink-600">
+        <label className="block text-sm font-semibold text-ink-900">
           {ui.authEmail}
           <input
             type="email"
-            autoComplete="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-            className="mt-1 w-full border border-ink-200 px-2 py-1.5 text-[13px] outline-none focus:border-ink-400"
+            className="auth-input mt-1.5"
           />
         </label>
-        <label className="text-[12px] text-ink-600">
+        <label className="block text-sm font-semibold text-ink-900">
           {ui.authPassword}
           <input
             type="password"
@@ -95,34 +97,43 @@ function Form({ locale }: { locale: string }) {
             onChange={(e) => setPassword(e.target.value)}
             required
             minLength={8}
-            className="mt-1 w-full border border-ink-200 px-2 py-1.5 text-[13px] outline-none focus:border-ink-400"
+            className="auth-input mt-1.5"
           />
         </label>
 
-        {err ? <p role="alert" className="text-[12px] text-accent-600">{err}</p> : null}
+        {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
 
         <button
           type="submit"
           disabled={busy}
-          className="border border-ink-900 bg-ink-900 px-3 py-2 text-[13px] text-white disabled:opacity-60"
+          aria-busy={busy}
+          className="ui-button ui-primary mt-0.5 !min-h-11 !text-sm"
         >
           {busy ? ui.loading : mode === "login" ? t.signIn : ui.authSignUp}
         </button>
       </form>
 
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => { setMode(mode === "login" ? "register" : "login"); setErr(null); }}
-        className="mt-3 text-[12px] text-ink-600 underline"
-      >
-        {mode === "login" ? ui.authToSignUp : ui.authToSignIn}
-      </button>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-5 border-t border-ink-200">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            const url = new URL(window.location.href);
+            if (mode === "login") url.searchParams.set("mode", "register");
+            else url.searchParams.delete("mode");
+            window.history.replaceState(null, "", url);
+            setErr(null);
+          }}
+          className="inline-flex min-h-11 items-center text-sm font-medium text-accent-600 underline-offset-4 hover:underline"
+        >
+          {mode === "login" ? ui.authToSignUp : ui.authToSignIn}
+        </button>
 
-      <Link href={`/${locale}`} className="mt-4 block text-[11px] text-ink-400">
-        ← {ui.authBack}
-      </Link>
-    </div>
+        <Link href={`/${locale}`} className="inline-flex min-h-11 items-center text-sm text-ink-600 underline-offset-4 hover:underline">
+          {ui.authBack}
+        </Link>
+      </div>
+    </section>
   );
 }
 
