@@ -73,6 +73,8 @@ services:
     cpus: 0.60
     environment:
       OBJC_API_BASE: http://server:8080
+      # Next standalone reads HOSTNAME; Docker otherwise injects the container name.
+      HOSTNAME: "0.0.0.0"
     ports: ["127.0.0.1:14000:3000"]
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/zh-Hans"]
