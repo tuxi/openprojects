@@ -1,0 +1,7 @@
+[Unit]
+Description=Report objc.com production backup failure
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/objc-production/current
+ExecStart=/opt/objc-production/current/scripts/beta-alert.sh backup-failed

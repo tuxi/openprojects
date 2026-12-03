@@ -1,0 +1,37 @@
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "oss:GetBucketVersioning"
+      ],
+      "Resource": [
+        "acs:oss:*:*:objc-production"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "oss:GetObject",
+        "oss:PutObject",
+        "oss:DeleteObject"
+      ],
+      "Resource": [
+        "acs:oss:*:*:objc-production/_staging/*",
+        "acs:oss:*:*:objc-production/media/*",
+        "acs:oss:*:*:objc-production/artifacts/*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "oss:GetObjectVersion",
+        "oss:DeleteObjectVersion"
+      ],
+      "Resource": [
+        "acs:oss:*:*:objc-production/artifacts/*"
+      ]
+    }
+  ]
+}

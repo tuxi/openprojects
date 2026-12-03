@@ -75,6 +75,12 @@ func (c *Client) ensureBucket(ctx context.Context) error {
 
 // EnableVersioning 是下载固定 versionId 的前提。已开启时重复调用无副作用。
 func (c *Client) EnableVersioning(ctx context.Context) error {
+	// Preconfigured production buckets only require the runtime to read
+	// versioning status. Local development buckets can still initialize it.
+	config, err := c.mc.GetBucketVersioning(ctx, c.bucket)
+	if err == nil && config.Status == "Enabled" {
+		return nil
+	}
 	return c.mc.EnableVersioning(ctx, c.bucket)
 }
 

@@ -1,0 +1,13 @@
+[Unit]
+Description=objc.com encrypted production database backup
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=objc-beta-backup-alert.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/objc-production/current
+Environment=OBJC_BETA_BACKUP_ENV=/etc/objc/production-backup.env
+ExecStart=/usr/bin/make beta-backup
+TimeoutStartSec=30min
+UMask=0077

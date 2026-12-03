@@ -141,3 +141,23 @@ SQLC ?= sqlc
 .PHONY: sqlc-gen
 sqlc-gen:
 	cd objc-server && $(SQLC) generate
+
+BETA_ENV ?= /etc/objc/production.env
+BETA_COMPOSE = docker compose --project-name objc-production --env-file "$(BETA_ENV)" -f deploy/docker-compose.beta.yml
+
+.PHONY: beta-config beta-up beta-status beta-backup
+beta-config:
+	$(BETA_COMPOSE) config --quiet
+
+beta-up:
+	$(BETA_COMPOSE) up -d --no-build --wait
+
+beta-status:
+	$(BETA_COMPOSE) ps
+
+beta-backup:
+	./scripts/backup-beta.sh
+
+.PHONY: beta-alert-test
+beta-alert-test:
+	./scripts/beta-alert.sh test

@@ -1,0 +1,110 @@
+# 仅用于正式环境受限验收。预发继续使用原项目与原卷。
+name: objc-production
+
+x-logging: &bounded-logs
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: ${PROD_POSTGRES_IMAGE:?required}
+    restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: 224m
+    cpus: 0.65
+    environment:
+      POSTGRES_USER: ${PROD_PG_BOOTSTRAP_USER:?required}
+      POSTGRES_PASSWORD: ${PROD_PG_BOOTSTRAP_PASSWORD:?required}
+      POSTGRES_DB: ${PROD_PG_DATABASE:?required}
+      OBJC_DB_ROLE: ${PROD_PG_APP_ROLE:?required}
+      OBJC_DB_PASSWORD: ${PROD_PG_APP_PASSWORD:?required}
+    command: ["postgres", "-c", "shared_buffers=48MB", "-c", "max_connections=32"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/provision-role.sql:/docker-entrypoint-initdb.d/10-objc-role.sql:ro
+    networks: [database]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$OBJC_DB_PASSWORD" psql -h 127.0.0.1
+          -U "$$OBJC_DB_ROLE" -d "$$POSTGRES_DB" -Atqc 'SELECT 1'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    image: ${PROD_SERVER_IMAGE:?required}
+    restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: 128m
+    cpus: 0.45
+    environment:
+      OBJC_ADDR: ":8080"
+      OBJC_DATABASE_URL: postgres://${PROD_PG_APP_ROLE:?required}:${PROD_PG_APP_PASSWORD:?required}@postgres:5432/${PROD_PG_DATABASE:?required}?sslmode=disable
+      OBJC_S3_ENDPOINT: ${PROD_OSS_ENDPOINT:?required}
+      OBJC_S3_ACCESS_KEY: ${PROD_OSS_ACCESS_KEY:?required}
+      OBJC_S3_SECRET_KEY: ${PROD_OSS_SECRET_KEY:?required}
+      OBJC_S3_BUCKET: ${PROD_OSS_BUCKET:?required}
+      OBJC_S3_REGION: ${PROD_OSS_REGION:?required}
+      OBJC_S3_PUBLIC_ENDPOINT: ${PROD_OSS_PUBLIC_ENDPOINT:?required}
+      OBJC_S3_USE_SSL: "true"
+      OBJC_SECURE_COOKIES: "true"
+      OBJC_SESSION_SECRET: ${PROD_SESSION_SECRET:?required}
+      OBJC_ADMIN_EMAIL: ${PROD_ADMIN_EMAIL:?required}
+      OBJC_ADMIN_PASSWORD: ${PROD_ADMIN_PASSWORD:?required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database, frontend]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  web:
+    image: ${PROD_WEB_IMAGE:?required}
+    restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: 224m
+    cpus: 0.60
+    environment:
+      OBJC_API_BASE: http://server:8080
+    ports: ["127.0.0.1:14000:3000"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/zh-Hans"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [frontend]
+    depends_on:
+      server:
+        condition: service_healthy
+
+  admin:
+    image: ${PROD_ADMIN_IMAGE:?required}
+    restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: 48m
+    cpus: 0.15
+    ports: ["127.0.0.1:14001:80"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [frontend]
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+
+networks:
+  database:
+    internal: true
+  frontend: {}
