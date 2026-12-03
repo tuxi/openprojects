@@ -18,6 +18,7 @@ import {
 } from "antd";
 import { ApiError, api, type AdminProjectSummary, type AdminUser } from "./api";
 import { Editor } from "./Editor";
+import { authCopy } from "./auth-copy";
 
 const { Header, Sider, Content } = Layout;
 
@@ -58,6 +59,7 @@ const FORM_OPTIONS = [
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [booting, setBooting] = useState(true);
   const [projectId, setProjectId] = useState<string | null>(null);
 
@@ -69,6 +71,19 @@ export function App() {
       .catch(() => setSession(null))
       .finally(() => setBooting(false));
   }, []);
+
+  async function logOut() {
+    setLoggingOut(true);
+    try {
+      await api.logout();
+      setProjectId(null);
+      setSession(null);
+    } catch {
+      message.error(authCopy.logoutFailed);
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   if (booting) return <div style={{ padding: 40, color: "#8b8579" }}>...</div>;
   if (!session) return <Login onLogin={setSession} />;
@@ -90,6 +105,9 @@ export function App() {
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {session.display_name} · {session.role}
         </Typography.Text>
+        <Button onClick={logOut} loading={loggingOut} style={{ marginInlineStart: "auto" }}>
+          {authCopy.logout}
+        </Button>
       </Header>
       <Layout>
         <Sider width={180} theme="light" style={{ borderRight: "1px solid #e6e3dc" }}>

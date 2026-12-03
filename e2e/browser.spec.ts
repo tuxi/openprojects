@@ -262,6 +262,33 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   expect(downloaded).not.toBeNull();
   const actual = createHash("sha256").update(readFileSync(downloaded!)).digest("hex");
   expect(actual).toBe(expected);
+
+  const cookies = await page.context().cookies();
+  const adminSession = cookies.find((cookie) => cookie.name === "objc_admin");
+  const userSession = cookies.find((cookie) => cookie.name === "objc_session");
+  expect(adminSession).toBeDefined();
+  expect(userSession).toBeDefined();
+
+  // A user session supplied as an Admin cookie must survive Admin logout.
+  const mismatched = await page.request.post(`${ADMIN_URL}/admin/api/auth/logout`, {
+    headers: { Cookie: `objc_admin=${userSession!.value}` },
+  });
+  expect(mismatched.status()).toBe(204);
+  expect((await page.request.get(`${WEB_URL}/api/v1/me`)).status()).toBe(200);
+
+  await page.request.post(`${ADMIN_URL}/admin/api/auth/login`, {
+    data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+  });
+  await page.goto(ADMIN_URL);
+  const active = (await page.context().cookies()).find((cookie) => cookie.name === "objc_admin");
+  expect(active).toBeDefined();
+  await page.getByRole("button", { name: /退出登录|Sign out/ }).click();
+  await expect(page.getByLabel("邮箱")).toBeVisible();
+  const replay = await page.request.get(`${ADMIN_URL}/admin/api/me`, {
+    headers: { Cookie: `objc_admin=${active!.value}` },
+  });
+  expect(replay.status()).toBe(401);
+  expect((await page.request.get(`${WEB_URL}/api/v1/me`)).status()).toBe(200);
 });
 
 test("Library 外部渠道只在签发成功后展示提取码", async ({ page }) => {

@@ -8,8 +8,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/tuxi/openprojects/objc-server/internal/db/catalogdb"
 )
 
 var (
@@ -120,6 +123,17 @@ func DeleteSession(ctx context.Context, pool *pgxpool.Pool, sessionID string) {
 	if sessionID != "" {
 		_, _ = pool.Exec(ctx, `DELETE FROM sessions WHERE id = $1`, sessionID)
 	}
+}
+
+func DeleteAdminSession(ctx context.Context, pool *pgxpool.Pool, sessionID string) error {
+	var id pgtype.UUID
+	if err := id.Scan(sessionID); err != nil || !id.Valid {
+		return nil
+	}
+	if err := catalogdb.New(pool).DeleteAdminSession(ctx, id); err != nil {
+		return fmt.Errorf("delete admin session: %w", err)
+	}
+	return nil
 }
 
 func UserBySession(ctx context.Context, pool *pgxpool.Pool, sessionID string) (*User, error) {

@@ -90,6 +90,8 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
+  logout: () => call<void>("/admin/api/auth/logout", { method: "POST" }),
+
   me: () => call<AdminUser>("/admin/api/me"),
 
   listProjects: () => call<AdminProjectSummary[]>("/admin/api/projects"),

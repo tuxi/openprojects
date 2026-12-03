@@ -65,6 +65,7 @@ func (rt *Router) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/preview/{token}", rt.publicPreview)
 
 	mux.HandleFunc("POST /admin/api/auth/login", rt.adminLogin)
+	mux.HandleFunc("POST /admin/api/auth/logout", rt.adminLogout)
 	mux.HandleFunc("GET /admin/api/me", rt.adminMe)
 	mux.HandleFunc("GET /admin/api/projects", rt.adminListProjects)
 	mux.HandleFunc("POST /admin/api/projects", rt.adminCreateProject)
@@ -455,6 +456,18 @@ func (rt *Router) adminLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	rt.setSession(w, cookieAdmin, sid)
 	httpx.OK(w, r, a)
+}
+
+func (rt *Router) adminLogout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(cookieAdmin); err == nil {
+		if err := identity.DeleteAdminSession(r.Context(), rt.Pool, c.Value); err != nil {
+			rt.Log.Error("delete admin session", "err", err)
+			httpx.Fail(w, r, http.StatusInternalServerError, "INTERNAL", "会话撤销失败")
+			return
+		}
+	}
+	rt.clearSession(w, cookieAdmin)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (rt *Router) notImplemented(w http.ResponseWriter, r *http.Request) {

@@ -388,6 +388,21 @@ paths:
                       data: { $ref: "#/components/schemas/AdminUser" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /admin/api/auth/logout:
+    post:
+      operationId: adminLogout
+      tags: [admin]
+      security: []
+      summary: 撤销当前管理端会话并清除管理端 Cookie，支持重复调用
+      responses:
+        "204":
+          description: 已注销或没有有效管理端会话
+        "500":
+          description: 会话撤销失败
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
   /admin/api/me:
     get:
       operationId: adminMe

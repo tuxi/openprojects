@@ -148,7 +148,9 @@ export function Editor({ projectId, onBack }: { projectId: string; onBack: () =>
     setBusy(true);
     try {
       const { path } = await api.previewToken(projectId);
-      const base = (import.meta.env.VITE_WEB_BASE as string | undefined) ?? "http://localhost:3000";
+      // Private HTTPS Admin proxies its Web preview on the same SSH tunnel.
+      const fallbackBase = window.location.protocol === "https:" ? window.location.origin : "http://localhost:3000";
+      const base = (import.meta.env.VITE_WEB_BASE as string | undefined) ?? fallbackBase;
       setPreviewUrl(`${base}/${p?.default_locale ?? "zh-Hans"}${path}`);
     } catch (e) {
       message.error(err(e));

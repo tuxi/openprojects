@@ -1,0 +1,5 @@
+# Apply to the existing staging project as its last override.
+services:
+  admin:
+    ports: !override
+      - "127.0.0.1:13001:80"
