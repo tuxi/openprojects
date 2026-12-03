@@ -379,13 +379,20 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await account.click();
   const logoutAPI = "**/api/v1/auth/logout";
   await page.route(logoutAPI, (route) => route.fulfill({ status: 503 }));
+  await expect(account).toBeFocused();
+  // Safari can blur the trigger without focusing the item before its click.
+  await account.evaluate((trigger) => trigger.blur());
+  await expect(signOut).toBeVisible();
   await signOut.click();
   await expect(webHeader.getByRole("alert")).toHaveText("退出登录失败，请重试。");
   await expect(signOut).toBeEnabled();
   expect((await page.request.get(`${WEB_URL}/api/v1/me`)).status()).toBe(200);
   await page.unroute(logoutAPI);
 
+  const logoutResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/v1/auth/logout" && response.request().method() === "POST");
   await signOut.click();
+  expect((await logoutResponse).status()).toBe(204);
   await expect(page).toHaveURL(`${WEB_URL}/zh-Hans`);
   await expect(signIn).toBeVisible();
   await expect(signOut).toHaveCount(0);

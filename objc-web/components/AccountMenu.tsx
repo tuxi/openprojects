@@ -83,7 +83,9 @@ function SignedIn({ user, locale }: { user: User; locale: string }) {
 
   return (
     <div className="relative" ref={host} onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpenedAt(null);
+      // Safari can blur the avatar before dispatching a click on a menu item.
+      // Outside pointer events are handled separately.
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpenedAt(null);
     }} onKeyDown={(event) => {
       if (event.key !== "Escape" || !open) return;
       event.preventDefault();
@@ -112,7 +114,10 @@ function SignedIn({ user, locale }: { user: User; locale: string }) {
         </div>
         <div className="border-t border-ink-200 pt-1">
           <Link href={`/${locale}/library`} className="account-item" onClick={() => setOpenedAt(null)}>{t.navLibrary}</Link>
-          <button type="button" className="account-item text-ink-600" aria-disabled={busy} aria-busy={busy} onClick={() => void signOut()}>
+          <button type="button" className="account-item text-ink-600" aria-disabled={busy} aria-busy={busy} onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            void signOut();
+          }}>
             {busy ? ui.accountSigningOut : ui.signOut}
           </button>
           {failed ? <p role="alert" className="px-2 pb-2 pt-1 text-xs text-red-700">{ui.signOutFailed}</p> : null}
