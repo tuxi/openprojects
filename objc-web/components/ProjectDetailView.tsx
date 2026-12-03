@@ -192,7 +192,7 @@ export function ProjectDetailView({
           </section>
 
           <aside id="project-access" tabIndex={-1} className="detail-access">
-            <OffersCard offers={project.offers} locale={locale} t={t} d={d} preview={!!previewToken} />
+            <OffersCard offers={project.offers} projectSlug={project.slug} locale={locale} t={t} d={d} preview={!!previewToken} />
             {project.releases.some((release) => release.artifacts.length > 0) ? (
               <div className="mt-3 rounded-xl border border-ink-200 bg-ink-50">
                 <ReleaseFiles key={project.id} releases={project.releases.map(({ id, version, artifacts, download_status }) => ({ id, version, artifacts, download_status }))} locale={locale} />
@@ -519,12 +519,14 @@ function Block({ title, body, tone }: { title: string; body?: string | null; ton
 
 function OffersCard({
   offers,
+  projectSlug,
   locale,
   t,
   d,
   preview,
 }: {
   offers: Offer[];
+  projectSlug: string;
   locale: string;
   t: ReturnType<typeof getDict>;
   d: ReturnType<typeof getDict>["detail"];
@@ -562,7 +564,7 @@ function OffersCard({
                   {uiCopy(locale).previewClaim}
                 </button>
               ) : o.access_policy === "login" ? (
-                <ClaimButton offerId={o.id} locale={locale} label={t.getFree} />
+                <ClaimButton offerId={o.id} projectSlug={projectSlug} locale={locale} label={t.getFree} />
               ) : o.access_policy === "public" && o.external_url ? (
                 <a
                   href={o.external_url}

@@ -7,7 +7,6 @@ import type {
   Release,
   Tag,
 } from "@objc/api-client";
-import { cookies } from "next/headers";
 
 export type { Category, Media, Offer, ProjectDetail, ProjectSummary, Release, Tag };
 
@@ -25,29 +24,6 @@ export async function getPreview(locale: string, token: string): Promise<Project
 export const PREVIEW_QUERY = "pv";
 
 const BASE = process.env.OBJC_API_BASE ?? "http://127.0.0.1:8080";
-
-export type SessionState = "anonymous" | "authenticated" | "unavailable";
-
-export async function getSessionState(): Promise<SessionState> {
-  const session = (await cookies()).get("objc_session");
-  if (!session?.value) return "anonymous";
-
-  try {
-    const response = await fetch(`${BASE}/api/v1/me`, {
-      headers: { Cookie: `objc_session=${encodeURIComponent(session.value)}` },
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(3000),
-    });
-    const status = response.status;
-    await response.body?.cancel();
-    if (status === 200) return "authenticated";
-    if (status === 401) return "anonymous";
-  } catch {
-    return "unavailable";
-  }
-  return "unavailable";
-}
 
 type Envelope<T> = { data: T; meta: { locale: string; is_fallback: boolean; total?: number } };
 

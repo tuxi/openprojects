@@ -1,16 +1,19 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import type { ApiError } from "@objc/api-client";
+import { authDestination } from "@/lib/auth-return";
+import { getDict, uiCopy } from "@/lib/i18n";
 
 function Form({ locale }: { locale: string }) {
-  const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") ?? `/${locale}/library`;
-  const zh = locale !== "en";
+  const next = authDestination(params.get("next"), locale);
+  const t = getDict(locale);
+  const ui = uiCopy(locale);
 
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(params.get("mode") === "register" ? "register" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -19,6 +22,7 @@ function Form({ locale }: { locale: string }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setErr(null);
     try {
@@ -30,17 +34,19 @@ function Form({ locale }: { locale: string }) {
       const res = await fetch(path, {
         method: "POST",
         credentials: "include",
+        signal: AbortSignal.timeout(10000),
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        const b = await res.json().catch(() => null);
-        setErr(b?.error?.message ?? (zh ? "操作失败" : "Failed"));
+        const b = await res.json().catch(() => null) as ApiError | null;
+        setErr(b?.error?.message ?? ui.authFailed);
+        setBusy(false);
         return;
       }
-      router.replace(next);
-      router.refresh();
-    } finally {
+      window.location.replace(next);
+    } catch {
+      setErr(ui.networkError);
       setBusy(false);
     }
   }
@@ -48,17 +54,20 @@ function Form({ locale }: { locale: string }) {
   return (
     <div className="mx-auto w-full max-w-sm border border-ink-200 bg-white p-6">
       <h1 className="text-[18px] font-medium text-ink-900">
-        {mode === "login" ? (zh ? "登录" : "Sign in") : zh ? "注册" : "Create account"}
+        {mode === "login" ? t.signIn : ui.register}
       </h1>
       <p className="mt-1 text-[12px] text-ink-400">
-        {zh ? "免费项目登录后即可领取" : "Sign in to claim free projects"}
+        {next.endsWith("#project-access") ? ui.authClaim : ui.authIntro}
       </p>
+
+      {params.get("session") === "expired" ? <p role="status" className="mt-2 text-xs text-ink-600">{ui.sessionExpired}</p> : null}
 
       <form onSubmit={submit} className="mt-5 flex flex-col gap-3">
         {mode === "register" ? (
           <label className="text-[12px] text-ink-600">
-            {zh ? "昵称" : "Display name"}
+            {ui.authDisplayName}
             <input
+              autoComplete="nickname"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -67,9 +76,10 @@ function Form({ locale }: { locale: string }) {
           </label>
         ) : null}
         <label className="text-[12px] text-ink-600">
-          {zh ? "邮箱" : "Email"}
+          {ui.authEmail}
           <input
             type="email"
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -77,9 +87,10 @@ function Form({ locale }: { locale: string }) {
           />
         </label>
         <label className="text-[12px] text-ink-600">
-          {zh ? "密码（至少 8 位）" : "Password (min 8)"}
+          {ui.authPassword}
           <input
             type="password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -88,27 +99,28 @@ function Form({ locale }: { locale: string }) {
           />
         </label>
 
-        {err ? <p className="text-[12px] text-accent-600">{err}</p> : null}
+        {err ? <p role="alert" className="text-[12px] text-accent-600">{err}</p> : null}
 
         <button
           type="submit"
           disabled={busy}
           className="border border-ink-900 bg-ink-900 px-3 py-2 text-[13px] text-white disabled:opacity-60"
         >
-          {busy ? "…" : mode === "login" ? (zh ? "登录" : "Sign in") : zh ? "注册并登录" : "Create account"}
+          {busy ? ui.loading : mode === "login" ? t.signIn : ui.authSignUp}
         </button>
       </form>
 
       <button
         type="button"
-        onClick={() => setMode(mode === "login" ? "register" : "login")}
+        disabled={busy}
+        onClick={() => { setMode(mode === "login" ? "register" : "login"); setErr(null); }}
         className="mt-3 text-[12px] text-ink-600 underline"
       >
-        {mode === "login" ? (zh ? "没有账号？注册" : "No account? Sign up") : zh ? "已有账号？登录" : "Have an account? Sign in"}
+        {mode === "login" ? ui.authToSignUp : ui.authToSignIn}
       </button>
 
       <Link href={`/${locale}`} className="mt-4 block text-[11px] text-ink-400">
-        ← {zh ? "返回发现页" : "Back to discover"}
+        ← {ui.authBack}
       </Link>
     </div>
   );

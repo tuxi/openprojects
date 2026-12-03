@@ -3,6 +3,8 @@
 import type { ApiError, ArtifactBrief, LibraryItem, operations } from "@objc/api-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { loginHref } from "@/lib/auth-return";
+import { useWebSession } from "./WebSession";
 import { formatFileSize } from "@/lib/format";
 import { getDict, providerLabel, uiCopy } from "@/lib/i18n";
 
@@ -11,11 +13,19 @@ type DownloadResponse = DownloadOperation["responses"][200]["content"]["applicat
 type DownloadInput = DownloadOperation["requestBody"]["content"]["application/json"];
 
 export function LibraryClient({ locale }: { locale: string }) {
+  const session = useWebSession();
+  return <LibraryView key={`${locale}:${session.status === "authenticated" ? session.user.id : session.status}`} locale={locale} />;
+}
+
+function LibraryView({ locale }: { locale: string }) {
+  const session = useWebSession();
+  const { invalidate, refresh, status: sessionStatus } = session;
   const t = getDict(locale);
   const ui = uiCopy(locale);
-  const loginPath = `/${locale}/login?next=/${locale}/library`;
+  const loginPath = loginHref(locale, `/${locale}/library`, { expired: sessionStatus === "expired" });
   const [items, setItems] = useState<LibraryItem[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "unauthorized" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const request = useRef<AbortController | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [external, setExternal] = useState<DownloadResponse["data"]>();
@@ -24,28 +34,34 @@ export function LibraryClient({ locale }: { locale: string }) {
   const code = useRef<HTMLElement>(null);
   const downloadTrigger = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     setStatus("loading");
     try {
-      const response = await fetch(`/api/v1/library?locale=${encodeURIComponent(locale)}`, { credentials: "include", signal });
+      const response = await fetch(`/api/v1/library?locale=${encodeURIComponent(locale)}`, { cache: "no-store", signal });
+      if (signal.aborted) return;
       if (response.status === 401) {
-        setStatus("unauthorized");
+        invalidate(true);
         return;
       }
       if (!response.ok) throw new Error("Library request failed");
       const payload = await response.json() as { data: LibraryItem[] };
+      if (signal.aborted) return;
       setItems(payload.data ?? []);
       setStatus("ready");
     } catch {
-      if (!signal?.aborted) setStatus("error");
+      if (!signal.aborted) setStatus("error");
     }
-  }, [locale]);
+  }, [locale, invalidate]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
+    if (sessionStatus !== "authenticated") return;
+    void load();
+    return () => request.current?.abort();
+  }, [load, sessionStatus]);
 
   useEffect(() => {
     if (external && !dialog.current?.open) dialog.current?.showModal();
@@ -64,7 +80,8 @@ export function LibraryClient({ locale }: { locale: string }) {
         body: JSON.stringify(input),
       });
       if (response.status === 401) {
-        window.location.assign(loginPath);
+        invalidate(true);
+        window.location.assign(loginHref(locale, `/${locale}/library`, { expired: true }));
         return;
       }
       if (!response.ok) {
@@ -120,14 +137,14 @@ export function LibraryClient({ locale }: { locale: string }) {
       </header>
 
       {message ? <p role="alert" className="mb-3 rounded-lg bg-ink-50 px-3 py-2 text-sm text-red-700">{message}</p> : null}
-      {status === "loading" ? (
+      {sessionStatus === "loading" || (sessionStatus === "authenticated" && status === "loading") ? (
         <div role="status" aria-busy="true"><span className="sr-only">{ui.loading}</span><div className="skeleton h-24" /></div>
-      ) : status === "error" ? (
+      ) : sessionStatus === "unavailable" || status === "error" ? (
         <div className="design-state" role="alert">
           <p>{ui.networkError}</p>
-          <button type="button" onClick={() => void load()} className="ui-button mt-3">{ui.retry}</button>
+          <button type="button" onClick={() => void (sessionStatus === "unavailable" ? refresh() : load())} className="ui-button mt-3">{ui.retry}</button>
         </div>
-      ) : status === "unauthorized" ? (
+      ) : sessionStatus !== "authenticated" ? (
         <div className="design-state">
           <p>{ui.signInLibrary}</p>
           <Link href={loginPath} className="ui-button ui-primary mt-3">{t.signIn}</Link>

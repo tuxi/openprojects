@@ -2,25 +2,35 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { loginHref } from "@/lib/auth-return";
+import { useWebSession } from "./WebSession";
 import { uiCopy } from "@/lib/i18n";
 
 export function ClaimButton({
   offerId,
   locale,
+  projectSlug,
   label,
   scopeLabel,
 }: {
   offerId: string;
   locale: string;
+  projectSlug: string;
   label: string;
   scopeLabel?: string;
 }) {
   const router = useRouter();
   const ui = uiCopy(locale);
+  const session = useWebSession();
+  const destination = `/${locale}/projects/${encodeURIComponent(projectSlug)}#project-access`;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function claim() {
+    if (session.status === "anonymous" || session.status === "expired") {
+      router.push(loginHref(locale, destination, { expired: session.status === "expired" }));
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -31,7 +41,9 @@ export function ClaimButton({
         body: JSON.stringify({ offer_id: offerId }),
       });
       if (res.status === 401) {
-        router.push(`/${locale}/login?next=/${locale}/library`);
+        const expired = session.status === "authenticated";
+        session.invalidate(expired);
+        router.push(loginHref(locale, destination, { expired }));
         return;
       }
       if (!res.ok) {

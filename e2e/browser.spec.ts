@@ -93,7 +93,7 @@ async function ensureFreeOffer(page: Page) {
   if (!res.ok()) throw new Error(`create offer: ${res.status()} ${await res.text()}`);
 }
 
-test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈希一致", async ({ page }, testInfo) => {
+test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈希一致", async ({ page, playwright }, testInfo) => {
   test.setTimeout(300_000);
 
   // Admin 登录
@@ -196,27 +196,15 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await expect(page.getByText("已发布").last()).toBeVisible();
 
   // Web：搜索、注册、领取、Library、下载并比对 SHA256
-  await page.goto(`${WEB_URL}/zh-Hans/login`);
   const webHeader = page.getByRole("banner");
-  await expect(webHeader.getByRole("link", { name: "登录", exact: true })).toBeVisible();
-  await expect(webHeader.getByRole("button", { name: "退出登录", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "没有账号？注册" }).click();
-  await page.getByLabel("昵称").fill("Browser User");
-  await page.getByLabel("邮箱").fill(USER_EMAIL);
-  await page.getByLabel("密码（至少 8 位）").fill(USER_PASSWORD);
-  await page.getByRole("button", { name: "注册并登录" }).click();
-  await expect(page.getByRole("heading", { name: "我的项目库" })).toBeVisible();
-  await expect(webHeader.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await expect(webHeader.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("main").getByRole("button", { name: "退出登录", exact: true })).toHaveCount(0);
-  await page.reload();
-  await expect(webHeader.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-
+  const account = webHeader.getByRole("button", { name: "账号菜单", exact: true });
+  const signOut = webHeader.getByRole("button", { name: "退出登录", exact: true });
+  const signIn = webHeader.getByRole("link", { name: "登录", exact: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${WEB_URL}/en`);
   await expect(page).toHaveTitle("objc.com — Don't start from scratch.");
-  await expect(webHeader.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-  await expect(webHeader.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+  await expect(webHeader.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(webHeader.getByRole("link", { name: "Sign up", exact: true })).toBeVisible();
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     "content",
     "A project exploration platform for software creators in the AI era. Explore software. Create with AI.",
@@ -260,7 +248,48 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await quickAccess.click();
   await expect(page.locator("#project-access")).toBeInViewport();
 
-  await page.getByRole("button", { name: "免费获取" }).click();
+  const claim = page.getByRole("button", { name: "免费获取" });
+  await claim.click();
+  await expect(page).toHaveURL(`${WEB_URL}/zh-Hans/login?${new URLSearchParams({ next: `/zh-Hans/projects/${SLUG}#project-access` })}`);
+  await page.getByRole("button", { name: "没有账号？注册" }).click();
+  await page.getByLabel("昵称").fill("Browser User");
+  await page.getByLabel("邮箱").fill(USER_EMAIL);
+  await page.getByLabel("密码（至少 8 位）").fill(USER_PASSWORD);
+  await page.getByRole("button", { name: "注册并登录" }).click();
+  await expect(page).toHaveURL(`${WEB_URL}/zh-Hans/projects/${SLUG}#project-access`);
+  await expect(page.locator("#project-access")).toBeFocused();
+  await expect(signIn).toHaveCount(0);
+  await expect(signOut).toBeHidden();
+  expect((await (await page.request.get(`${WEB_URL}/api/v1/library`)).json()).data).toHaveLength(0);
+
+  const dimensions = [
+    { width: 1440, height: 1000, locale: "zh-Hans" },
+    { width: 1024, height: 920, locale: "en" },
+    { width: 390, height: 844, locale: "zh-Hans" },
+    { width: 390, height: 844, locale: "en" },
+  ];
+  for (const viewport of dimensions) {
+    await page.setViewportSize(viewport);
+    await page.goto(`${WEB_URL}/${viewport.locale}/projects/${SLUG}`);
+    const trigger = webHeader.getByRole("button", { name: viewport.locale === "en" ? "Account menu" : "账号菜单" });
+    await expect(trigger).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`account-closed-${viewport.width}-${viewport.locale}.png`) });
+    await trigger.focus();
+    await page.keyboard.press("Space");
+    await expect(webHeader.getByText(USER_EMAIL)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+    await page.screenshot({ path: testInfo.outputPath(`account-open-${viewport.width}-${viewport.locale}.png`) });
+    await page.keyboard.press("Tab");
+    await expect(trigger).not.toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(webHeader.getByText(USER_EMAIL)).toBeHidden();
+    await trigger.click();
+    await page.mouse.click(6, viewport.height - 4);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  }
+  await page.goto(`${WEB_URL}/zh-Hans/projects/${SLUG}`);
+  await claim.click();
   await expect(page.getByRole("heading", { name: "我的项目库" })).toBeVisible();
 
   const expected = createHash("sha256").update(readFileSync(sourcePath)).digest("hex");
@@ -301,7 +330,7 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   expect((await page.request.get(`${WEB_URL}/api/v1/me`)).status()).toBe(200);
 
   await page.goto(`${WEB_URL}/zh-Hans/library`);
-  const signOut = webHeader.getByRole("button", { name: "退出登录", exact: true });
+  await account.click();
   const logoutAPI = "**/api/v1/auth/logout";
   await page.route(logoutAPI, (route) => route.fulfill({ status: 503 }));
   await signOut.click();
@@ -312,7 +341,6 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
 
   await signOut.click();
   await expect(page).toHaveURL(`${WEB_URL}/zh-Hans`);
-  const signIn = webHeader.getByRole("link", { name: "登录", exact: true });
   await expect(signIn).toBeVisible();
   await expect(signOut).toHaveCount(0);
   const userReplay = await page.request.get(`${WEB_URL}/api/v1/me`, {
@@ -325,11 +353,43 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await page.getByLabel("密码（至少 8 位）").fill(USER_PASSWORD);
   await page.getByRole("main").getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(`${WEB_URL}/zh-Hans/library`);
-  await expect(signOut).toBeVisible();
+  await expect(account).toBeVisible();
   await expect(signIn).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("link", { name: TITLE })).toBeVisible();
+
+  // Invalidate on the actual server while leaving this tab’s cookie in place.
+  const current = (await page.context().cookies()).find(cookie => cookie.name === "objc_session");
+  expect(current).toBeDefined();
+  const separate = await playwright.request.newContext({ extraHTTPHeaders: { Cookie: `objc_session=${current!.value}` } });
+  try {
+    expect((await separate.post(`${WEB_URL}/api/v1/auth/logout`)).status()).toBe(204);
+  } finally {
+    await separate.dispose();
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(webHeader.getByRole("status")).toContainText("登录已过期");
+  await expect(page.getByRole("main").getByRole("link", { name: TITLE })).toHaveCount(0);
+
+  // Reauthenticate from a project, with a transient transport failure first.
+  await page.goto(`${WEB_URL}/en/projects/${SLUG}`);
+  await page.locator("#project-access").getByRole("button", { name: /free/i }).click();
+  await page.getByLabel("Email").fill(USER_EMAIL);
+  await page.getByLabel("Password (min 8)").fill(USER_PASSWORD);
+  const loginAPI = "**/api/v1/auth/login";
+  await page.route(loginAPI, route => route.abort("failed"));
+  await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("The request failed. Try again.");
+  await page.unroute(loginAPI);
+  await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(`${WEB_URL}/en/projects/${SLUG}#project-access`);
+  await expect(page.locator("#project-access")).toBeFocused();
 });
 
 test("Library 外部渠道只在签发成功后展示提取码", async ({ page }) => {
+  const auth = await page.request.post(`${WEB_URL}/api/v1/auth/register`, {
+    data: { email: `channels-${RUN}@objc.local`, password: USER_PASSWORD, display_name: "Channels", locale: "zh-Hans" },
+  });
+  expect(auth.status()).toBe(201);
   const file = {
     id: "00000000-0000-4000-8000-000000000001",
     kind: "source",

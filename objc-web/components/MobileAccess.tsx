@@ -7,6 +7,10 @@ export function MobileAccess({ targetId, label }: { targetId: string; label: str
   useEffect(() => {
     const target = document.getElementById(targetId);
     if (!target) return;
+    if (window.location.hash === `#${targetId}`) {
+      target.scrollIntoView({ block: "start" });
+      target.focus({ preventScroll: true });
+    }
     const threshold = 0.22;
     const observer = new IntersectionObserver(([entry]) => {
       setVisible(entry.intersectionRatio < threshold);

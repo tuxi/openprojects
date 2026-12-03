@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Header } from "@/components/Header";
-import { getSessionState } from "@/lib/api";
+import { WebSession } from "@/components/WebSession";
 import { brandCampaign, getDict } from "@/lib/i18n";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
@@ -25,12 +25,13 @@ export default async function LocaleLayout({
 }) {
   const { locale } = await params;
   const t = getDict(locale);
-  const sessionState = await getSessionState();
 
   return (
     <div lang={locale} className="flex min-h-screen flex-col">
-      <Header locale={locale} sessionState={sessionState} />
-      <main className="site-wrap flex-1 pb-10">{children}</main>
+      <WebSession>
+        <Header locale={locale} />
+        <main className="site-wrap flex-1 pb-10">{children}</main>
+      </WebSession>
       <footer className="border-t border-ink-200 bg-white">
         <div className="site-wrap flex flex-wrap items-center gap-x-4 gap-y-2 py-5 text-[11px] text-ink-400">
           <span className="wordmark !text-lg text-ink-900">objc<span className="wordmark-dot">.</span>com</span>
