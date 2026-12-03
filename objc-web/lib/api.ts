@@ -61,7 +61,7 @@ export type ProjectFilters = {
   sort?: string;
 };
 
-export async function listProjects(params: ProjectFilters): Promise<{ items: ProjectSummary[]; total: number }> {
+export async function listProjects(params: ProjectFilters): Promise<{ items: ProjectSummary[]; total: number; unavailable: boolean; isFallback: boolean }> {
   const qs = new URLSearchParams({ locale: params.locale });
   if (params.q) qs.set("q", params.q);
   if (params.category) qs.set("category", params.category);
@@ -71,7 +71,7 @@ export async function listProjects(params: ProjectFilters): Promise<{ items: Pro
     for (const v of params[key] ?? []) qs.append(key, v);
   }
   const res = await request<ProjectSummary[]>(`/api/v1/projects?${qs.toString()}`, 0);
-  return { items: res?.data ?? [], total: res?.meta.total ?? 0 };
+  return { items: res?.data ?? [], total: res?.meta?.total ?? 0, unavailable: !res, isFallback: res?.meta?.is_fallback ?? false };
 }
 
 export async function listTags(locale: string): Promise<Tag[]> {

@@ -14,10 +14,10 @@ export default async function LocaleLayout({
   return (
     <div lang={locale} className="flex min-h-screen flex-col">
       <Header locale={locale} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">{children}</main>
+      <main className="site-wrap flex-1 pb-10">{children}</main>
       <footer className="border-t border-ink-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-6 py-5 text-[11px] text-ink-400">
-          <span className="mono">objc.com</span>
+        <div className="site-wrap flex flex-wrap items-center gap-x-4 gap-y-2 py-5 text-[11px] text-ink-400">
+          <span className="wordmark !text-lg text-ink-900">objc<span className="wordmark-dot">.</span>com</span>
           <span>{t.slogan}</span>
           <span className="ml-auto">© 2026 objc.com</span>
           <a

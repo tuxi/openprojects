@@ -13,5 +13,5 @@ export default async function ProjectPage({
   const result = await getProject(locale, slug);
   if (!result) notFound();
 
-  return <ProjectDetailView project={result.project} locale={locale} isFallback={result.isFallback} />;
+  return <ProjectDetailView project={result.project} locale={locale} isFallback={result.isFallback} contentLocale={result.locale} />;
 }

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { FilterPanel, toParamMap, type ParamMap } from "@/components/FilterPanel";
+import { DiscoverSearch } from "@/components/DiscoverSearch";
+import { FilterPanel, hrefWith, toParamMap, type ParamMap } from "@/components/FilterPanel";
 import { ProjectCard } from "@/components/ProjectCard";
 import { listCategories, listProjects, listTags } from "@/lib/api";
-import { getDict } from "@/lib/i18n";
+import { getDict, lex, uiCopy } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export default async function DiscoverPage({
   const pm = toParamMap(sp);
   const t = getDict(locale);
 
-  const [{ items, total }, categories, tags] = await Promise.all([
+  const [{ items, total, unavailable, isFallback }, categories, tags] = await Promise.all([
     listProjects({
       locale,
       q: pm.q?.[0],
@@ -53,107 +54,115 @@ export default async function DiscoverPage({
     listTags(locale),
   ]);
 
+  const ui = uiCopy(locale);
+  const l = lex(locale);
   const sort = pm.sort?.[0] ?? "";
-  const FILTER_KEYS = ["platform", "language", "framework", "form", "availability", "maintenance", "maturity", "build", "updated"];
-  const activeCount = FILTER_KEYS.reduce((n, k) => n + (pm[k]?.length ?? 0), 0);
+  const filterKeys = ["platform", "language", "framework", "form", "availability", "maintenance", "maturity", "build", "updated"] as const;
+  const labels: Record<(typeof filterKeys)[number], Record<string, string>> = {
+    platform: {}, language: {}, framework: {}, form: l.form, availability: l.availability,
+    maintenance: l.maintenance, maturity: l.maturity, build: l.build,
+    updated: { "30": t.updatedWithin.d30, "365": t.updatedWithin.d365 },
+  };
+  for (const tag of tags) {
+    if (tag.kind === "platform" || tag.kind === "language" || tag.kind === "framework") labels[tag.kind][tag.slug] = tag.name;
+  }
+  const selected = filterKeys.flatMap((key) => (pm[key] ?? []).map((value) => ({
+    key: `${key}:${value}`, label: labels[key][value] ?? value,
+    href: hrefWith(locale, pm, key, key === "updated" ? null : value),
+  })));
+  const tabs = [{ slug: "", name: t.allProjects }, ...categories];
+  const sortOptions = [{ value: "", name: t.sortLatest }, { value: "featured", name: t.sortFeatured }];
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="border-b border-ink-200 pb-4">
-        <h1 className="text-[24px] font-medium leading-tight tracking-tight text-ink-900">{t.slogan}</h1>
-        <p className="mt-1 text-[12px] leading-5 text-ink-600">{t.sloganSub}</p>
+    <>
+      <section className="grid gap-4 py-6 md:grid-cols-[minmax(0,1fr)_minmax(300px,36%)] md:items-center md:gap-8 md:py-11">
+        <div>
+          <h1 className="discover-title">
+            {t.slogan.slice(0, -1)}<span className="text-accent-600">{t.slogan.slice(-1)}</span>
+          </h1>
+          <p className="mt-2 max-w-[47ch] text-sm leading-relaxed text-ink-600 md:text-base">{t.sloganSub}</p>
+        </div>
+        <DiscoverSearch locale={locale} params={pm} />
       </section>
 
-      <nav className="-mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-ink-200 pb-2 text-[12px]">
-        <Link
-          href={withParam(locale, pm, { category: null })}
-          className={!pm.category ? "text-ink-900 underline underline-offset-4" : "text-ink-500 hover:text-ink-900"}
-        >
-          {t.allProjects}
-        </Link>
-        {categories.map((c) => (
-          <Link
-            key={c.id}
-            href={withParam(locale, pm, { category: c.slug })}
-            className={
-              pm.category?.[0] === c.slug
-                ? "text-ink-900 underline underline-offset-4"
-                : "text-ink-500 hover:text-ink-900"
-            }
-          >
-            {c.name}
-          </Link>
-        ))}
-      </nav>
+      <section aria-labelledby="discover-heading">
+        <div className="border-b border-ink-200 md:flex md:min-h-12 md:items-center md:justify-between md:gap-4">
+          <h2 id="discover-heading" className="shrink-0 text-xl font-semibold tracking-tight md:text-[22px]">{ui.explore}</h2>
+          <nav aria-label={t.allProjects} className="flex min-w-0 gap-4 overflow-x-auto text-[13px] md:gap-5">
+            {tabs.map((tab) => {
+              const active = (pm.category?.[0] ?? "") === tab.slug;
+              return (
+                <Link key={tab.slug} href={withParam(locale, pm, { category: tab.slug || null })} scroll={false}
+                  aria-current={active ? "page" : undefined}
+                  className="shrink-0 border-b-2 border-transparent px-0.5 py-3 text-ink-600 hover:text-ink-900 aria-[current=page]:border-accent-600 aria-[current=page]:font-semibold aria-[current=page]:text-ink-900">
+                  {tab.name}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
 
-      {/* 筛选栏从 860 起固定左侧；1024 起 4 列，1024 以下保持 3 列 */}
-      <div className="grid gap-4 md2:grid-cols-[168px_minmax(0,1fr)]">
-        <aside className="hidden md2:block">
-          <div className="sticky top-4">
+        <div className="grid gap-3 pt-3 md2:grid-cols-[179px_minmax(0,1fr)] md2:gap-7 md2:pt-4">
+          <aside className="hidden border-r border-ink-200 md2:block">
             <FilterPanel locale={locale} tags={tags} params={pm} />
-          </div>
-        </aside>
+          </aside>
 
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <details className="w-full border border-ink-200 bg-white md2:hidden">
-              <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[12px] text-ink-900">
+          <div className="project-results">
+            <details className="mb-2 rounded-lg border border-ink-200 md2:hidden">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm font-semibold">
                 {t.filters}
-                {activeCount > 0 ? (
-                  <span className="bg-ink-900 px-1 text-[10px] leading-4 text-white">{activeCount}</span>
-                ) : null}
-                <span className="ml-auto text-[11px] text-ink-400">⌄</span>
+                {selected.length > 0 ? <span className="tag">{selected.length}</span> : null}
+                <span className="ml-auto text-ink-400" aria-hidden="true">⌄</span>
               </summary>
-              <div className="border-t border-ink-200">
-                <FilterPanel locale={locale} tags={tags} params={pm} variant="sheet" />
-              </div>
+              <FilterPanel locale={locale} tags={tags} params={pm} variant="sheet" />
             </details>
 
-            <span className="text-[11px] text-ink-500">{t.projectUnit(total)}</span>
+            <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2 text-[13px] text-ink-600">
+              <span role="status">{unavailable ? "" : t.projectUnit(total)}</span>
+              <div className="flex items-center gap-2">
+                <span>{t.sortLabel}</span>
+                <div className="flex rounded-lg border border-ink-200 p-0.5">
+                  {sortOptions.map((option) => (
+                    <Link key={option.value} href={withParam(locale, pm, { sort: option.value || null })} scroll={false}
+                      aria-current={sort === option.value ? "page" : undefined}
+                      className="rounded-md px-2 py-1 hover:bg-ink-50 aria-[current=page]:bg-ink-100 aria-[current=page]:font-semibold aria-[current=page]:text-ink-900">
+                      {option.name}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {pm.q?.[0] || selected.length > 0 ? (
+              <div className="mb-3 flex flex-wrap gap-2">
+                {(pm.q?.[0] ? [{ key: "q", label: pm.q[0], href: withParam(locale, pm, { q: null }) }, ...selected] : selected).map((filter) => (
+                  <Link key={filter.key} href={filter.href} scroll={false} aria-label={`${ui.remove} ${filter.label}`}
+                    className="max-w-full break-all rounded-md bg-accent-50 px-2 py-1 text-xs font-medium text-accent-600 hover:bg-accent-100">
+                    {filter.label} <span aria-hidden="true">×</span>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
 
-            <span className="ml-auto flex items-center gap-2 text-[11px] text-ink-400">
-              <span>{t.sortLabel}</span>
-              <Link
-                href={withParam(locale, pm, { sort: null })}
-                className={!sort ? "text-ink-900 underline" : "hover:text-ink-900"}
-              >
-                {t.sortLatest}
-              </Link>
-              <Link
-                href={withParam(locale, pm, { sort: "featured" })}
-                className={sort === "featured" ? "text-ink-900 underline" : "hover:text-ink-900"}
-              >
-                {t.sortFeatured}
-              </Link>
-            </span>
+            {isFallback ? <p className="mb-3 rounded-md bg-ink-50 p-2 text-xs text-ink-600">{t.languageNotice}</p> : null}
+            {unavailable ? (
+              <div className="design-state" role="alert">
+                <h3 className="text-lg font-semibold">{t.apiOffline}</h3>
+                <a href={withParam(locale, pm, {})} className="ui-button mt-4">{ui.retry}</a>
+              </div>
+            ) : items.length === 0 ? (
+              <div className="design-state">
+                <h3 className="text-lg font-semibold">{t.emptyTitle}</h3>
+                <p className="mt-2 text-sm text-ink-600">{t.emptyBody}</p>
+                <Link href={`/${locale}`} className="ui-button mt-4">{t.reset}</Link>
+              </div>
+            ) : (
+              <div className="project-grid">
+                {items.map((p) => <ProjectCard key={p.id} project={p} locale={locale} />)}
+              </div>
+            )}
           </div>
-
-          {pm.q?.[0] ? (
-            <div className="flex items-center gap-2 text-[11px] text-ink-500">
-              <span className="mono">“{pm.q[0]}”</span>
-              <Link href={withParam(locale, pm, { q: null })} className="underline">
-                {t.clear}
-              </Link>
-            </div>
-          ) : null}
-
-          {items.length === 0 ? (
-            <div className="border border-dashed border-ink-200 bg-white px-6 py-16 text-center">
-              <p className="text-[13px] font-medium text-ink-900">{t.emptyTitle}</p>
-              <p className="mt-1 text-[12px] text-ink-400">{t.emptyBody}</p>
-              <Link href={`/${locale}`} className="mt-4 inline-block text-[11px] text-ink-600 underline">
-                {t.reset}
-              </Link>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {items.map((p) => (
-                <ProjectCard key={p.id} project={p} locale={locale} />
-              ))}
-            </div>
-          )}
         </div>
-      </div>
-    </div>
+      </section>
+    </>
   );
 }

@@ -13,7 +13,7 @@ export function toParamMap(sp: Record<string, string | string[] | undefined>): P
   return out;
 }
 
-function hrefWith(locale: string, params: ParamMap, key: string, value: string | null): string {
+export function hrefWith(locale: string, params: ParamMap, key: string, value: string | null): string {
   const qs = new URLSearchParams();
   const add = (k: string, vals: string[]) => vals.forEach((v) => qs.append(k, v));
 
@@ -42,8 +42,8 @@ function Section({
   defaultOpen?: boolean;
 }) {
   return (
-    <details open={defaultOpen} className="border-b border-ink-100 py-1.5 last:border-b-0">
-      <summary className="flex cursor-pointer list-none items-center justify-between text-[10px] uppercase tracking-[0.12em] text-ink-400 hover:text-ink-900">
+    <details open={defaultOpen} className="border-t border-ink-200 py-2">
+      <summary className="flex cursor-pointer list-none items-center justify-between min-h-8 text-xs font-semibold text-ink-600 hover:text-ink-900">
         {title}
         <span className="text-ink-300">⌄</span>
       </summary>
@@ -57,18 +57,19 @@ function Option({ href, label, checked }: { href: string; label: string; checked
     <Link
       href={href}
       scroll={false}
-      className={`group flex items-center gap-1.5 px-0.5 py-[2px] text-[11.5px] leading-[16px] ${
+      aria-current={checked ? "true" : undefined}
+      className={`group flex items-center min-h-9 gap-2 rounded px-0.5 py-1 text-[13px] leading-5 ${
         checked ? "text-ink-900" : "text-ink-600 hover:text-ink-900"
       }`}
     >
       <span
-        className={`flex h-2.5 w-2.5 shrink-0 items-center justify-center border text-[7px] leading-none ${
-          checked ? "border-ink-900 bg-ink-900 text-white" : "border-ink-300 bg-white"
+        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border text-[10px] leading-none ${
+          checked ? "border-accent-600 bg-accent-600 text-white" : "border-ink-300 bg-white"
         }`}
       >
         {checked ? "✓" : ""}
       </span>
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 break-words">{label}</span>
     </Link>
   );
 }
@@ -111,19 +112,19 @@ export function FilterPanel({
   ].some((k) => (params[k] ?? []).length > 0);
 
   return (
-    <div className={variant === "sheet" ? "bg-white px-3 py-1" : "border border-ink-200 bg-white px-2.5 py-1.5"}>
+    <div className={variant === "sheet" ? "px-3 py-1" : "pr-4"}>
       {variant === "sidebar" ? (
-        <div className="flex items-center justify-between border-b border-ink-200 py-1.5">
-          <span className="text-[11.5px] font-medium text-ink-900">{t.filters}</span>
+        <div className="flex items-center justify-between min-h-10 pb-2">
+          <span className="text-sm font-semibold text-ink-900">{t.filters}</span>
           {hasAny ? (
-            <Link href={`/${locale}`} className="text-[10.5px] text-ink-400 underline hover:text-ink-900">
+            <Link href={`/${locale}`} className="text-xs text-ink-600 underline hover:text-ink-900">
               {t.reset}
             </Link>
           ) : null}
         </div>
       ) : hasAny ? (
         <div className="flex justify-end border-b border-ink-100 py-1">
-          <Link href={`/${locale}`} className="text-[10.5px] text-ink-400 underline hover:text-ink-900">
+          <Link href={`/${locale}`} className="text-xs text-ink-600 underline hover:text-ink-900">
             {t.reset}
           </Link>
         </div>
@@ -163,7 +164,7 @@ export function FilterPanel({
         ) : null}
 
         {framework.length > 0 ? (
-          <Section title={t.groups.framework} defaultOpen={false}>
+          <Section title={t.groups.framework} defaultOpen={active("framework").length > 0}>
             {framework.map((tag) => (
               <Option
                 key={tag.slug}
@@ -186,7 +187,7 @@ export function FilterPanel({
           ))}
         </Section>
 
-        <Section title={t.groups.form} defaultOpen={false}>
+        <Section title={t.groups.form} defaultOpen={active("form").length > 0}>
           {forms.map((k) => (
             <Option
               key={k}
@@ -197,7 +198,7 @@ export function FilterPanel({
           ))}
         </Section>
 
-        <Section title={t.groups.maintenance} defaultOpen={false}>
+        <Section title={t.groups.maintenance} defaultOpen={active("maintenance").length > 0}>
           {maintenance.map((k) => (
             <Option
               key={k}
@@ -208,7 +209,7 @@ export function FilterPanel({
           ))}
         </Section>
 
-        <Section title={t.groups.build} defaultOpen={false}>
+        <Section title={t.groups.build} defaultOpen={active("build").length > 0}>
           {build.map((k) => (
             <Option
               key={k}
@@ -219,7 +220,7 @@ export function FilterPanel({
           ))}
         </Section>
 
-        <Section title={t.groups.updated} defaultOpen={false}>
+        <Section title={t.groups.updated} defaultOpen={active("updated").length > 0}>
           {[
             { v: "30", label: t.updatedWithin.d30 },
             { v: "365", label: t.updatedWithin.d365 },

@@ -1,197 +1,224 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import type { ApiError, ArtifactBrief, LibraryItem, operations } from "@objc/api-client";
 import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatFileSize } from "@/lib/format";
+import { getDict, providerLabel, uiCopy } from "@/lib/i18n";
 
-type Artifact = {
-  id: string;
-  kind: string;
-  filename: string;
-  // 纯第三方分发时大小/哈希可能未知
-  bytes: number | null;
-  sha256: string | null;
-  providers?: string[];
-};
-type Item = {
-  entitlement: {
-    id: string;
-    scope: string;
-    status: string;
-    granted_at: string;
-    license: { name: string; version: string; resale_allowed: boolean } | null;
-  };
-  project: { slug: string; title: string; maintenance_status: string; download_blocked: boolean };
-  download_state: string;
-  artifacts: Artifact[];
-};
-
-const STATE_LABEL: Record<string, string> = {
-  available: "可下载",
-  project_delisted: "项目已下架，权益仍有效",
-  release_disabled: "当前不可下载",
-  blocked: "下载已被暂停",
-};
+type DownloadOperation = operations["requestDownload"];
+type DownloadResponse = DownloadOperation["responses"][200]["content"]["application/json"];
+type DownloadInput = DownloadOperation["requestBody"]["content"]["application/json"];
 
 export function LibraryClient({ locale }: { locale: string }) {
-  const zh = locale !== "en";
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [unauthorized, setUnauthorized] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const t = getDict(locale);
+  const ui = uiCopy(locale);
+  const loginPath = `/${locale}/login?next=/${locale}/library`;
+  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "unauthorized" | "error">("loading");
+  const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [external, setExternal] = useState<DownloadResponse["data"]>();
+  const [copyStatus, setCopyStatus] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const code = useRef<HTMLElement>(null);
+  const downloadTrigger = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setStatus("loading");
     try {
-      const res = await fetch(`/api/v1/library?locale=${locale}`, { credentials: "include" });
-      if (res.status === 401) {
-        setUnauthorized(true);
+      const response = await fetch(`/api/v1/library?locale=${encodeURIComponent(locale)}`, { credentials: "include", signal });
+      if (response.status === 401) {
+        setStatus("unauthorized");
         return;
       }
-      const body = await res.json();
-      setItems(body.data ?? []);
-    } finally {
-      setLoading(false);
+      if (!response.ok) throw new Error("Library request failed");
+      const payload = await response.json() as { data: LibraryItem[] };
+      setItems(payload.data ?? []);
+      setStatus("ready");
+    } catch {
+      if (!signal?.aborted) setStatus("error");
     }
   }, [locale]);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
-  async function download(a: Artifact) {
-    setBusy(a.id);
-    setMsg(null);
+  useEffect(() => {
+    if (external && !dialog.current?.open) dialog.current?.showModal();
+  }, [external]);
+
+  async function download(file: ArtifactBrief, trigger: HTMLButtonElement) {
+    setBusy(file.id);
+    setMessage("");
+    downloadTrigger.current = trigger;
     try {
-      const res = await fetch("/api/v1/downloads", {
+      const input: DownloadInput = { artifact_id: file.id };
+      const response = await fetch("/api/v1/downloads", {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ artifact_id: a.id }),
+        body: JSON.stringify(input),
       });
-      if (res.status === 401) {
-        window.location.href = `/${locale}/login?next=/${locale}/library`;
+      if (response.status === 401) {
+        window.location.assign(loginPath);
         return;
       }
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setMsg(body?.error?.message ?? (zh ? "无法下载" : "Download denied"));
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null) as ApiError | null;
+        setMessage(failure?.error?.message ?? (response.status === 404 ? ui.noChannel : ui.downloadDenied));
         return;
       }
-      const data = body?.data;
-      if (!data?.url) {
-        setMsg(zh ? "该文件当前没有可用渠道" : "No available channel");
+      const payload = await response.json() as DownloadResponse;
+      const signed = payload.data;
+      if (!signed?.url || !["http:", "https:"].includes(new URL(signed.url).protocol)) {
+        setMessage(ui.noChannel);
         return;
       }
-      if (data.kind === "external") {
-        // 第三方分享链接：新窗口打开；提取码仅在鉴权通过后随响应返回，这里展示给用户
-        const code = data.access_code ? ` · ${zh ? "提取码" : "code"} ${data.access_code}` : "";
-        setMsg(`${zh ? "已打开第三方链接" : "External link opened"}${code}`);
-        window.open(data.url, "_blank", "noopener,noreferrer");
-        return;
+      if (signed.kind === "platform") {
+        // Keep the exact server-signed URL, including its object version and expiration.
+        window.location.assign(signed.url);
+      } else if (signed.kind === "external") {
+        setCopyStatus("");
+        setExternal(signed);
       }
-      window.location.href = data.url;
+    } catch {
+      setMessage(ui.networkError);
     } finally {
       setBusy(null);
     }
   }
 
+  async function copyAccessCode() {
+    if (!external?.access_code) return;
+    try {
+      await navigator.clipboard.writeText(external.access_code);
+      setCopyStatus(ui.copied);
+    } catch {
+      if (code.current) {
+        const range = document.createRange();
+        range.selectNodeContents(code.current);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      setCopyStatus(ui.copyFailed);
+    }
+  }
+
   async function logout() {
-    await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" });
-    window.location.href = `/${locale}`;
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" });
+      if (!response.ok) throw new Error("Sign-out request failed");
+      window.location.assign(`/${locale}`);
+    } catch {
+      setMessage(ui.networkError);
+    }
   }
 
-  if (loading) return <p className="text-[13px] text-ink-400">{zh ? "加载中…" : "Loading…"}</p>;
-
-  if (unauthorized) {
-    return (
-      <div className="mx-auto max-w-md border border-ink-200 bg-white px-6 py-10 text-center">
-        <p className="text-[13px] text-ink-600">{zh ? "请先登录查看已获取的项目" : "Sign in to see your library"}</p>
-        <Link
-          href={`/${locale}/login?next=/${locale}/library`}
-          className="mt-4 inline-block border border-ink-900 bg-ink-900 px-3 py-1.5 text-[12px] text-white"
-        >
-          {zh ? "登录" : "Sign in"}
-        </Link>
-      </div>
-    );
-  }
+  const states: Record<LibraryItem["download_state"], string> = {
+    available: ui.available, project_delisted: ui.projectDelisted, release_disabled: ui.releaseDisabled, blocked: ui.blocked,
+  };
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between">
-        <h1 className="text-[22px] font-medium tracking-tight text-ink-900">{zh ? "我的项目库" : "Library"}</h1>
-        <button onClick={logout} className="text-[11px] text-ink-400 underline">
-          {zh ? "退出登录" : "Sign out"}
-        </button>
-      </div>
+    <div className="pt-6 sm:pt-10">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-ink-200 pb-4">
+        <h1 className="page-title !text-[clamp(2rem,4.5vw,3.6rem)]">{t.navLibrary}</h1>
+        {status === "ready" ? <button type="button" onClick={logout} className="ui-button">{ui.signOut}</button> : null}
+      </header>
 
-      {msg ? <p className="border-l-2 border-accent-500 bg-white px-3 py-2 text-[12px] text-accent-600">{msg}</p> : null}
-
-      {items.length === 0 ? (
-        <div className="border border-dashed border-ink-200 bg-white px-6 py-14 text-center">
-          <p className="text-[13px] text-ink-600">{zh ? "还没有获取任何项目" : "Nothing claimed yet"}</p>
-          <Link
-            href={`/${locale}`}
-            className="mt-4 inline-block border border-ink-900 bg-ink-900 px-3 py-1.5 text-[12px] text-white"
-          >
-            {zh ? "去发现" : "Discover"}
-          </Link>
+      {message ? <p role="alert" className="mb-3 rounded-lg bg-ink-50 px-3 py-2 text-sm text-red-700">{message}</p> : null}
+      {status === "loading" ? (
+        <div role="status" aria-busy="true"><span className="sr-only">{ui.loading}</span><div className="skeleton h-24" /></div>
+      ) : status === "error" ? (
+        <div className="design-state" role="alert">
+          <p>{ui.networkError}</p>
+          <button type="button" onClick={() => void load()} className="ui-button mt-3">{ui.retry}</button>
+        </div>
+      ) : status === "unauthorized" ? (
+        <div className="design-state">
+          <p>{ui.signInLibrary}</p>
+          <Link href={loginPath} className="ui-button ui-primary mt-3">{t.signIn}</Link>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="design-state">
+          <p>{ui.emptyLibrary}</p>
+          <Link href={`/${locale}`} className="ui-button mt-3">{t.navDiscover}</Link>
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {items.map((it) => (
-            <div key={it.entitlement.id} className="border border-ink-200 bg-white">
-              <div className="flex flex-wrap items-center gap-2 border-b border-ink-200 px-3 py-2">
-                <Link href={`/${locale}/projects/${it.project.slug}`} className="text-[14px] font-medium text-ink-900">
-                  {it.project.title}
-                </Link>
-                <span className="tag">{it.entitlement.scope}</span>
-                {it.entitlement.license ? (
-                  <span className="tag">
-                    {it.entitlement.license.name} v{it.entitlement.license.version}
-                  </span>
+        <div className="divide-y divide-ink-200">
+          {items.map(({ project, entitlement, download_state, artifacts }) => (
+            <article key={entitlement.id} className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-8">
+              <div className="min-w-0">
+                <h2 className="break-words text-xl font-semibold tracking-tight">
+                  <Link href={`/${locale}/projects/${project.slug}`} className="hover:text-accent-600">{project.title}</Link>
+                </h2>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <span className="tag">{t.detail.scope[entitlement.scope] ?? entitlement.scope}</span>
+                  <span className="tag">{states[download_state]}</span>
+                </div>
+                {entitlement.license ? (
+                  <details className="mt-2 text-xs text-ink-600">
+                    <summary className="min-h-8 cursor-pointer py-1.5">{ui.license} · {entitlement.license.name} v{entitlement.license.version}</summary>
+                    <p className="whitespace-pre-wrap break-words">{entitlement.license.summary_md}</p>
+                  </details>
                 ) : null}
-                <span className="ml-auto text-[11px] text-ink-400">{STATE_LABEL[it.download_state] ?? ""}</span>
               </div>
-              <ul className="divide-y divide-ink-100">
-                {it.artifacts.length === 0 ? (
-                  <li className="px-3 py-4 text-[12px] text-ink-400">{zh ? "该权益暂无文件" : "No files"}</li>
-                ) : (
-                  it.artifacts.map((a) => (
-                    <li key={a.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
-                      <span className="mono text-ink-900">{a.filename}</span>
-                      <span className="text-ink-400">{a.kind}</span>
-                      <span className="text-ink-400">
-                        {a.bytes != null ? `${(a.bytes / 1024).toFixed(0)}KB` : zh ? "大小未知" : "size n/a"}
-                      </span>
-                      <span className="mono text-[10px] text-ink-400">
-                        {a.sha256 ? `sha ${a.sha256.slice(0, 10)}…` : zh ? "sha 未核实" : "sha unverified"}
-                      </span>
-                      {a.providers && a.providers.length > 0 ? (
-                        <span className="flex flex-wrap gap-1">
-                          {a.providers.map((p) => (
-                            <span key={p} className="tag">
-                              {p === "platform" ? (zh ? "平台托管" : "Platform") : p}
-                            </span>
-                          ))}
-                        </span>
+              <ul className="divide-y divide-ink-200 rounded-xl border border-ink-200 bg-ink-50 px-3 sm:px-4">
+                {artifacts.length === 0 ? <li className="py-4 text-sm text-ink-600">{ui.noFiles}</li> : artifacts.map((file) => (
+                  <li key={file.id} className="flex flex-wrap items-center gap-2.5 py-3 sm:flex-nowrap">
+                    <div className="min-w-0 flex-auto">
+                      <p className="mono break-all text-[13px] font-medium">{file.filename}</p>
+                      <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-ink-600">
+                        <span>{t.detail.delivery[file.kind] ?? file.kind}</span>
+                        <span>{file.bytes == null ? ui.sizeUnknown : formatFileSize(file.bytes, locale)}</span>
+                        <span className="mono" title={file.sha256 ?? undefined}>{file.sha256 ? `SHA-256 ${file.sha256.slice(0, 10)}…` : ui.checksumUnknown}</span>
+                      </p>
+                      {file.providers?.length ? (
+                        <p className="mt-1.5 text-xs text-ink-600">{file.providers.map((provider) => providerLabel(locale, provider)).join(" · ")}</p>
                       ) : null}
-                      <button
-                        onClick={() => download(a)}
-                        disabled={busy === a.id}
-                        className="ml-auto border border-ink-900 px-2 py-1 text-[11px] text-ink-900 disabled:opacity-50"
-                      >
-                        {busy === a.id ? "…" : zh ? "获取" : "Get"}
-                      </button>
-                    </li>
-                  ))
-                )}
+                      {file.providers?.length > 1 ? <p className="mt-1 text-xs text-ink-600">{ui.automaticChannel}</p> : null}
+                    </div>
+                    <button type="button" onClick={(event) => download(file, event.currentTarget)} disabled={busy !== null}
+                      aria-busy={busy === file.id} className="ui-button ui-primary ml-auto shrink-0">
+                      {busy === file.id ? ui.loading : ui.getFile}
+                    </button>
+                  </li>
+                ))}
               </ul>
-            </div>
+            </article>
           ))}
         </div>
       )}
+
+      <dialog ref={dialog} aria-labelledby="download-dialog-title" className="ui-dialog"
+        onClose={() => { setExternal(undefined); setCopyStatus(""); downloadTrigger.current?.focus({ preventScroll: true }); }}
+        onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+        {external ? (
+          <>
+            <div className="mb-3 flex items-center justify-between gap-3 border-b border-ink-200 pb-2">
+              <h2 id="download-dialog-title" className="text-xl font-semibold tracking-tight">{ui.downloadInfo}</h2>
+              <button type="button" aria-label={ui.close} onClick={() => dialog.current?.close()} className="ui-button !min-h-9 !px-3">×</button>
+            </div>
+            <p className="text-sm font-medium">{providerLabel(locale, external.provider)}</p>
+            <p className="mono mt-1 break-all text-xs text-ink-600">{external.filename}</p>
+            {external.note ? <p className="mt-3 whitespace-pre-wrap break-words text-sm text-ink-600">{external.note}</p> : null}
+            {external.expires_at ? <p className="mt-2 text-xs text-ink-600">{ui.expires} · <time dateTime={external.expires_at}>{new Date(external.expires_at).toLocaleString(locale)}</time></p> : null}
+            {external.access_code ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ink-50 p-3">
+                <div><span className="block text-xs text-ink-600">{ui.accessCode}</span><code ref={code} className="mono break-all text-xl font-semibold">{external.access_code}</code></div>
+                <button type="button" className="ui-button" onClick={copyAccessCode}>{copyStatus === ui.copied ? ui.copied : ui.copyCode}</button>
+                <span className="w-full text-xs text-ink-600" role="status">{copyStatus}</span>
+              </div>
+            ) : null}
+            <a href={external.url} target="_blank" rel="noopener noreferrer" className="ui-button ui-primary mt-4 w-full">{ui.visitChannel} <span aria-hidden="true">↗</span></a>
+          </>
+        ) : null}
+      </dialog>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { uiCopy } from "@/lib/i18n";
 
 export function ClaimButton({
   offerId,
@@ -15,6 +16,7 @@ export function ClaimButton({
   scopeLabel?: string;
 }) {
   const router = useRouter();
+  const ui = uiCopy(locale);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -34,10 +36,12 @@ export function ClaimButton({
       }
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        setErr(body?.error?.message ?? "领取失败");
+        setErr(body?.error?.message ?? ui.claimError);
         return;
       }
       router.push(`/${locale}/library`);
+    } catch {
+      setErr(ui.claimError);
     } finally {
       setBusy(false);
     }
@@ -49,12 +53,13 @@ export function ClaimButton({
         type="button"
         onClick={claim}
         disabled={busy}
-        className="w-full border border-ink-900 bg-ink-900 px-2 py-1.5 text-[12px] text-white disabled:opacity-60"
+        className="ui-button ui-primary w-full !min-h-11 justify-between" aria-busy={busy}
       >
-        {busy ? "…" : label}
+        {busy ? ui.loading : label}
+        {!busy ? <span aria-hidden="true">→</span> : null}
       </button>
       {scopeLabel ? <p className="mt-1 text-[10px] text-ink-400">{scopeLabel}</p> : null}
-      {err ? <p className="mt-1 text-[11px] text-accent-600">{err}</p> : null}
+      {err ? <p role="alert" className="mt-2 text-xs text-red-700">{err}</p> : null}
     </div>
   );
 }

@@ -32,7 +32,7 @@ export default async function PreviewPage({
     <ProjectDetailView
       project={result.project}
       locale={locale}
-      isFallback={result.isFallback}
+      isFallback={result.isFallback} contentLocale={result.locale}
       banner={banner}
       previewToken={token}
     />

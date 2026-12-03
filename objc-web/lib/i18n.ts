@@ -118,7 +118,7 @@ export const dict: Record<string, Dict> = {
     clear: "清除",
     emptyTitle: "没有匹配的项目",
     emptyBody: "试试减少筛选条件，或换一个关键词。",
-    apiOffline: "服务端未连接，当前展示为空。",
+    apiOffline: "暂时无法加载，请重试。",
     projectUnit: (n) => `${n} 个项目`,
     groups: {
       platform: "平台",
@@ -231,7 +231,7 @@ export const dict: Record<string, Dict> = {
     clear: "clear",
     emptyTitle: "No matching projects",
     emptyBody: "Try removing a filter or a different keyword.",
-    apiOffline: "API not reachable; showing empty state.",
+    apiOffline: "Could not load this page. Try again.",
     projectUnit: (n) => (n === 1 ? "1 project" : `${n} projects`),
     groups: {
       platform: "Platform",
@@ -463,4 +463,44 @@ const KIND_RANK: Record<string, number> = { platform: 0, language: 1, framework:
 
 export function orderTags<T extends { kind: string; name: string }>(tags: T[]): T[] {
   return [...tags].sort((a, b) => (KIND_RANK[a.kind] ?? 9) - (KIND_RANK[b.kind] ?? 9));
+}
+
+const ui = {
+  "zh-Hans": {
+    navigation: "主导航", switchLanguage: "切换到英文", search: "搜索", searchShortcut: "按 / 聚焦搜索",
+    explore: "探索项目", loading: "正在载入…", retry: "重试", remove: "移除", close: "关闭",
+    previous: "上一张", next: "下一张", quickAccess: "查看获取方式", previewClaim: "预览态不可领取",
+    claimError: "领取失败，请重试。", noCover: "暂无封面", sizeUnknown: "大小待补充", channels: "分发渠道",
+    automaticChannel: "下载时由服务端选择可用渠道。", downloadInfo: "下载信息", accessCode: "提取码",
+    copyCode: "复制提取码", copied: "已复制", copyFailed: "复制失败，可手动复制提取码。",
+    visitChannel: "前往分发渠道", networkError: "请求失败，请重试。", noChannel: "该文件当前没有可用渠道。",
+    downloadDenied: "无法下载", signInLibrary: "请先登录查看已获取的项目", signOut: "退出登录",
+    emptyLibrary: "还没有获取任何项目", noFiles: "该权益暂无文件", getFile: "获取",
+    available: "可下载", projectDelisted: "项目已下架", releaseDisabled: "当前不可下载", blocked: "禁止下载",
+    checksumUnknown: "SHA-256 未核实", license: "授权", expires: "链接有效期", aboutMaturity: "完成度说明",
+    providers: { platform: "平台托管", baidu: "百度网盘", quark: "夸克网盘", aliyun_drive: "阿里云盘", google_drive: "Google Drive", github: "GitHub", gitlab: "GitLab", gitee: "Gitee", official: "官方渠道", other: "其他渠道" },
+  },
+  en: {
+    navigation: "Main navigation", switchLanguage: "Switch to Chinese", search: "Search", searchShortcut: "Press / to focus search",
+    explore: "Explore projects", loading: "Loading…", retry: "Try again", remove: "Remove", close: "Close",
+    previous: "Previous image", next: "Next image", quickAccess: "See access options", previewClaim: "Claiming is disabled in preview",
+    claimError: "Could not claim this project. Try again.", noCover: "No cover", sizeUnknown: "Size unknown", channels: "Distribution",
+    automaticChannel: "The server selects an available channel when you download.", downloadInfo: "Download information", accessCode: "Access code",
+    copyCode: "Copy access code", copied: "Copied", copyFailed: "Copy failed. Copy the access code manually.",
+    visitChannel: "Open provider", networkError: "The request failed. Try again.", noChannel: "This file has no available channel.",
+    downloadDenied: "Download denied", signInLibrary: "Sign in to see your library", signOut: "Sign out",
+    emptyLibrary: "Your library is empty", noFiles: "This entitlement has no files", getFile: "Get",
+    available: "Available", projectDelisted: "Project delisted", releaseDisabled: "Download unavailable", blocked: "Downloads blocked",
+    checksumUnknown: "SHA-256 unverified", license: "License", expires: "Link expiration", aboutMaturity: "Maturity notes",
+    providers: { platform: "Platform storage", baidu: "Baidu Netdisk", quark: "Quark Drive", aliyun_drive: "Aliyun Drive", google_drive: "Google Drive", github: "GitHub", gitlab: "GitLab", gitee: "Gitee", official: "Official channel", other: "Other channel" },
+  },
+} satisfies Record<Locale, { providers: Record<string, string> } & Record<string, string | Record<string, string>>>;
+
+export function uiCopy(locale: string) {
+  return locale === "en" ? ui.en : ui["zh-Hans"];
+}
+
+export function providerLabel(locale: string, provider: string) {
+  const labels: Record<string, string> = uiCopy(locale).providers;
+  return labels[provider] ?? provider;
 }

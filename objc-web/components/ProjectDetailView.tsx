@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { ClaimButton } from "@/components/ClaimButton";
 import { MediaGallery } from "@/components/MediaGallery";
+import { MobileAccess } from "@/components/MobileAccess";
+import { ReleaseFiles } from "@/components/ReleaseFiles";
+import { formatFileSize } from "@/lib/format";
 import type { Offer, ProjectDetail, Release } from "@/lib/api";
-import { getDict, lex, orderTags } from "@/lib/i18n";
+import { getDict, lex, orderTags, providerLabel, uiCopy } from "@/lib/i18n";
 
 const fmtDate = (d?: string | null) => (d ? d.slice(0, 10) : "—");
 
@@ -17,12 +20,6 @@ function priceText(o: Offer, d: ReturnType<typeof getDict>["detail"]): string {
   return o.access_policy === "login" ? d.priceLogin : d.pricePublic;
 }
 
-function fmtBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${n} B`;
-}
-
 const PURPOSE_RANK: Record<string, number> = { live: 0, historical: 1, technical: 2, concept: 3, artwork: 4 };
 
 /**
@@ -33,12 +30,14 @@ export function ProjectDetailView({
   project,
   locale,
   isFallback,
+  contentLocale,
   banner,
   previewToken,
 }: {
   project: ProjectDetail;
   locale: string;
   isFallback: boolean;
+  contentLocale: string;
   /** 预览态在标题上方插一条提示，线上不传 */
   banner?: React.ReactNode;
   /** 草稿预览令牌：媒体走带令牌的地址，领取按钮禁用 */
@@ -56,7 +55,8 @@ export function ProjectDetailView({
   for (const r of project.releases) versions[r.id] = r.version;
 
   const latest = project.releases[0];
-  const level = latest?.display_level ?? "L0";
+  const ui = uiCopy(locale);
+  const showMobileAccess = !previewToken && !project.download_blocked && project.offers.some((o) => o.access_policy === "login" || (o.access_policy === "public" && o.external_url));
   const toolTags = orderTags(project.tags);
   // 首屏只回答「是什么平台上的东西」，语言/框架留给技术规格
   const platforms = toolTags.filter((tag) => tag.kind === "platform").map((tag) => tag.name);
@@ -90,9 +90,9 @@ export function ProjectDetailView({
   }
 
   return (
-    <article className="flex flex-col gap-6">
+    <article className="pt-5 sm:pt-6">
       {banner}
-      <nav className="flex flex-wrap items-center gap-2 text-[11px] text-ink-400">
+      <nav className="mb-4 flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink-600">
         <Link href={`/${locale}`} className="hover:text-ink-900">
           ← {t.back}
         </Link>
@@ -104,21 +104,20 @@ export function ProjectDetailView({
             </Link>
           </>
         ) : null}
-        <span className="mono ml-auto text-ink-300">/{project.slug}</span>
       </nav>
 
-      <header className="border-b border-ink-200 pb-5">
+      <header className="border-b border-ink-200 pb-5 sm:pb-6">
         {isFallback ? (
           <p className="mb-2 border-l-2 border-ink-300 bg-white px-3 py-1.5 text-[11.5px] leading-5 text-ink-500">
             {t.languageNotice}
           </p>
         ) : null}
-        <h1 className="text-[26px] font-medium leading-tight tracking-tight text-ink-900">{project.title}</h1>
+        <h1 className="page-title" lang={contentLocale}>{project.title}</h1>
         {project.tagline ? (
-          <p className="mt-1 max-w-2xl text-[13px] leading-6 text-ink-600">{project.tagline}</p>
+          <p lang={contentLocale} className="mt-2 max-w-3xl text-sm leading-6 text-ink-600 sm:text-lg">{project.tagline}</p>
         ) : null}
 
-        <dl className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-ink-600">
+        <dl className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-600">
           {forms.length > 0 ? (
             <div className="flex gap-1">
               <dt className="text-ink-400">{t.groups.form}</dt>
@@ -169,10 +168,8 @@ export function ProjectDetailView({
         ) : null}
       </header>
 
-      {/* 显式网格：桌面左内容右信息栏；手机按「资料 → 获取 → 说明 → 版本 → 规格 → 真实性」排 */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_296px] lg:items-start">
-        <div className="flex min-w-0 flex-col gap-7">
-          <section>
+      <div className="detail-grid mt-4 sm:mt-6">
+          <section className="detail-media">
             <SectionTitle>
               {d.gallery} · {items.length}
             </SectionTitle>
@@ -190,54 +187,56 @@ export function ProjectDetailView({
               versions={versions}
               zoomLabel={d.zoom}
               previewToken={previewToken}
+              locale={locale}
             />
           </section>
 
-          {/* 手机端：获取入口紧跟资料，不让人滚到底才能领取 */}
-          <div className="lg:hidden">
+          <aside id="project-access" tabIndex={-1} className="detail-access">
             <OffersCard offers={project.offers} locale={locale} t={t} d={d} preview={!!previewToken} />
-          </div>
+            {project.releases.some((release) => release.artifacts.length > 0) ? (
+              <div className="mt-3 rounded-xl border border-ink-200 bg-ink-50">
+                <ReleaseFiles key={project.id} releases={project.releases.map(({ id, version, artifacts, download_status }) => ({ id, version, artifacts, download_status }))} locale={locale} />
+              </div>
+            ) : null}
+          </aside>
 
-          <section className="flex flex-col gap-5">
+          <div className="detail-body flex flex-col gap-5">
+          <section className="flex flex-col gap-5" lang={contentLocale}>
             <Block title={d.about} body={project.description_md} />
             <Block title={t.whatWorks} body={project.what_works_md} />
             {project.not_implemented_md ? (
               <Block title={t.notImplemented} body={project.not_implemented_md} />
             ) : null}
             {project.completion_note_md ? (
-              <Block title={`${t.maturity}说明`} body={project.completion_note_md} />
+              <Block title={ui.aboutMaturity} body={project.completion_note_md} />
             ) : null}
             <Block title={t.knownIssues} body={project.known_issues_md} tone="warn" />
           </section>
 
           {project.releases.length > 0 ? (
-            <section>
+            <section className="border-t border-ink-200 pt-4">
               <SectionTitle>
                 {t.releases} · {project.releases.length}
               </SectionTitle>
 
-              <div className="border border-ink-200 bg-white">
+              <div>
                 {project.releases.map((r, i) => (
-                  <ReleaseRow key={r.id} r={r} open={i === 0} t={t} l={l} />
+                  <ReleaseRow key={r.id} r={r} open={i === 0} t={t} l={l} locale={locale} />
                 ))}
               </div>
             </section>
           ) : null}
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4">
-          <div className="hidden lg:block">
-            <OffersCard offers={project.offers} locale={locale} t={t} d={d} preview={!!previewToken} />
-          </div>
-
+        <aside className="detail-facts flex flex-col gap-4">
           {/* 有版本时手机端隐藏：版本展开区里已经有一份规格，重复展示只是噪音 */}
           <section
-            className={`border border-ink-200 bg-white ${
+            className={`border-t border-ink-200 pt-4 ${
               project.releases.length > 0 ? "hidden lg:block" : ""
             }`}
           >
             <SectionTitle boxed>{d.specsLatest}</SectionTitle>
-            <div className="flex flex-col gap-1 px-3 py-2.5 text-[11px] leading-5 text-ink-600">
+            <div className="flex flex-col gap-1 py-2 text-[13px] leading-5 text-ink-600">
               {latest ? (
                 <>
                   <Row k={d.versionKey} v={`v${latest.version}`} mono />
@@ -264,9 +263,9 @@ export function ProjectDetailView({
             </div>
           </section>
 
-          <section className="border border-ink-200 bg-white">
+          <section className="border-t border-ink-200 pt-4">
             <SectionTitle boxed>{t.truth}</SectionTitle>
-            <div className="flex flex-col gap-1.5 px-3 py-2.5 text-[10.5px] leading-4 text-ink-600">
+            <div className="flex flex-col gap-1.5 py-2 text-xs leading-5 text-ink-600">
               {latest ? <VerificationFacts r={latest} t={t} d={d} l={l} /> : null}
               <p className="border-t border-ink-100 pt-1.5">{d.truth1}</p>
               <p>{d.truth2}</p>
@@ -279,9 +278,9 @@ export function ProjectDetailView({
           project.upstream_repo_url ||
           project.upstream_spdx ||
           project.curation_note ? (
-            <section className="border border-ink-200 bg-white">
+            <section className="border-t border-ink-200 pt-4">
               <SectionTitle boxed>{d.originTitle}</SectionTitle>
-              <div className="flex flex-col gap-1.5 px-3 py-2.5 text-[10.5px] leading-4 text-ink-600">
+              <div className="flex flex-col gap-1.5 py-2 text-xs leading-5 text-ink-600">
                 {project.original_author ? (
                   <Row k={d.originalAuthor} v={project.original_author} />
                 ) : null}
@@ -314,27 +313,20 @@ export function ProjectDetailView({
           ) : null}
         </aside>
       </div>
+      {showMobileAccess ? <MobileAccess targetId="project-access" label={ui.quickAccess} /> : null}
     </article>
   );
 }
 
 function SectionTitle({ children, boxed }: { children: React.ReactNode; boxed?: boolean }) {
-  return (
-    <h2
-      className={`text-[11px] uppercase tracking-[0.14em] text-ink-400 ${
-        boxed ? "border-b border-ink-200 px-3 py-2" : "mb-2"
-      }`}
-    >
-      {children}
-    </h2>
-  );
+  return <h2 className={`${boxed ? "mb-1 text-[17px]" : "mb-3 text-xl"} font-semibold tracking-tight text-ink-900`}>{children}</h2>;
 }
 
 function Row({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
       <span className="shrink-0 text-ink-400">{k}</span>
-      <span className={`truncate text-right ${mono ? "mono" : ""}`}>{v}</span>
+      <span className={`min-w-0 break-words text-right ${mono ? "mono" : ""}`}>{v}</span>
     </div>
   );
 }
@@ -389,18 +381,20 @@ function ReleaseRow({
   open,
   t,
   l,
+  locale,
 }: {
   r: Release;
   open: boolean;
   t: ReturnType<typeof getDict>;
   l: ReturnType<typeof lex>;
+  locale: string;
 }) {
   const d = t.detail;
   const level = r.display_level;
 
   return (
     <details open={open} className="group border-b border-ink-200 last:border-b-0">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 hover:bg-ink-50">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-3 hover:bg-ink-50">
         <span className="mono text-[12.5px] text-ink-900">v{r.version}</span>
         {r.channel === "beta" ? <span className="tag">beta</span> : null}
         <span className="text-[11px] text-ink-400">{fmtDate(r.released_at)}</span>
@@ -414,7 +408,7 @@ function ReleaseRow({
         </span>
       </summary>
 
-      <div className="flex flex-col gap-3 border-t border-ink-100 bg-ink-50/60 px-3 py-3">
+      <div className="flex flex-col gap-3 border-t border-ink-100 px-2 py-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-0.5 text-[11px] leading-5 text-ink-600">
             <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{t.specs}</span>
@@ -434,11 +428,11 @@ function ReleaseRow({
           <details className="border-t border-ink-200 pt-2 text-[11px] leading-5 text-ink-600">
             <summary className="flex cursor-pointer list-none items-center gap-2">
               <span className="text-[10px] uppercase tracking-[0.12em] text-ink-400">{d.files}</span>
-              <span className="text-ink-800">
+              <span className="min-w-0 break-all text-ink-800">
                 {r.artifacts.map((a) => a.filename).join("、")}
               </span>
               <span className="text-ink-400">
-                {fmtBytes(r.artifacts.reduce((n, a) => n + (a.bytes ?? 0), 0))}
+                {r.artifacts.every((a) => a.bytes != null) ? formatFileSize(r.artifacts.reduce((n, a) => n + (a.bytes ?? 0), 0), locale) : uiCopy(locale).sizeUnknown}
               </span>
               <span className="ml-auto text-[10px] text-ink-400 underline">{d.fileDetail}</span>
             </summary>
@@ -446,7 +440,7 @@ function ReleaseRow({
               {r.artifacts.map((a) => (
                 <div key={a.id} className="grid grid-cols-1 gap-x-3 text-[10.5px] text-ink-500 sm:grid-cols-[1fr_auto]">
                   <span className="mono break-all text-ink-700">{a.filename}</span>
-                  <span className="text-ink-400">{a.bytes != null ? fmtBytes(a.bytes) : "—"}</span>
+                  <span className="text-ink-400">{a.bytes != null ? formatFileSize(a.bytes, locale) : "—"}</span>
                   {a.sha256 ? (
                     <span className="mono break-all text-ink-300 sm:col-span-2">sha256 {a.sha256}</span>
                   ) : null}
@@ -454,7 +448,7 @@ function ReleaseRow({
                     <span className="flex flex-wrap gap-1 sm:col-span-2">
                       {a.providers.map((p) => (
                         <span key={p} className="tag">
-                          {p === "platform" ? d.platformHosted : p}
+                          {providerLabel(locale, p)}
                         </span>
                       ))}
                     </span>
@@ -510,11 +504,11 @@ function ReleaseRow({
 
 function Block({ title, body, tone }: { title: string; body?: string | null; tone?: "warn" }) {
   return (
-    <section>
+    <section className="border-t border-ink-200 pt-4">
       <SectionTitle>{title}</SectionTitle>
       <div
-        className={`whitespace-pre-wrap border-l-2 pl-3 text-[13px] leading-6 ${
-          tone === "warn" ? "border-accent-500 text-ink-800" : "border-ink-200 text-ink-800"
+        className={`whitespace-pre-wrap break-words text-sm leading-7 ${
+          tone === "warn" ? "rounded-lg bg-ink-50 p-3 text-ink-800" : "text-ink-700"
         }`}
       >
         {body && body.trim() ? body : "—"}
@@ -523,7 +517,6 @@ function Block({ title, body, tone }: { title: string; body?: string | null; ton
   );
 }
 
-/** 获取入口。桌面在右栏，手机紧跟在展示资料之后，所以两处复用同一个组件。 */
 function OffersCard({
   offers,
   locale,
@@ -538,14 +531,14 @@ function OffersCard({
   preview?: boolean;
 }) {
   return (
-    <section className="border border-ink-200 bg-white">
-      <SectionTitle boxed>{t.offers}</SectionTitle>
+    <section className="rounded-xl border border-ink-200 bg-ink-50 p-4">
+      <SectionTitle>{t.offers}</SectionTitle>
       {offers.length === 0 ? (
         <p className="px-3 py-6 text-center text-[12px] text-ink-400">{t.showOnly}</p>
       ) : (
         <ul>
           {offers.map((o) => (
-            <li key={o.id} className="border-b border-ink-200 px-3 py-2.5 last:border-b-0">
+            <li key={o.id} className="border-b border-ink-200 py-2.5 last:border-b-0 last:pb-0">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[12.5px] text-ink-900">{d.delivery[o.delivery_type] ?? o.delivery_type}</span>
                 <span className="mono text-[12px] text-ink-900">{priceText(o, d)}</span>
@@ -554,13 +547,19 @@ function OffersCard({
                 {d.scope[o.grant_scope] ?? o.grant_scope} · {d.fileUnit(o.artifact_count)}
                 {o.license ? ` · ${o.license.name} ${o.license.version}` : ""}
               </p>
+              {o.license?.summary_md ? (
+                <details className="mt-2 border-t border-ink-200 pt-2 text-xs text-ink-600">
+                  <summary className="cursor-pointer font-semibold">{uiCopy(locale).license}</summary>
+                  <p className="mt-1 whitespace-pre-wrap break-words">{o.license.summary_md}</p>
+                </details>
+              ) : null}
               {preview ? (
                 <button
                   type="button"
                   disabled
-                  className="mt-2 w-full cursor-not-allowed border border-ink-200 bg-ink-50 px-2 py-1.5 text-[12px] text-ink-400"
+                  className="ui-button mt-2 w-full"
                 >
-                  预览态不可领取
+                  {uiCopy(locale).previewClaim}
                 </button>
               ) : o.access_policy === "login" ? (
                 <ClaimButton offerId={o.id} locale={locale} label={t.getFree} />
@@ -569,7 +568,7 @@ function OffersCard({
                   href={o.external_url}
                   target="_blank"
                   rel="noopener noreferrer nofollow"
-                  className="mt-2 block w-full border border-ink-900 bg-ink-900 px-2 py-1.5 text-center text-[12px] text-white hover:bg-ink-800"
+                  className="ui-button ui-primary mt-2 w-full"
                 >
                   {d.openLink}
                 </a>
@@ -578,7 +577,7 @@ function OffersCard({
                   type="button"
                   disabled
                   title={t.notWired}
-                  className="mt-2 w-full cursor-not-allowed border border-ink-200 bg-ink-50 px-2 py-1.5 text-[12px] text-ink-400"
+                  className="ui-button mt-2 w-full"
                 >
                   {o.access_policy === "purchase" ? t.purchase : "—"}
                 </button>
