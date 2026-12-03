@@ -77,6 +77,9 @@ jobs:
           cache-dependency-path: objc-web/package-lock.json
       - run: npm ci
         working-directory: objc-web
+      - name: Audit Web production dependencies
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: objc-web
       - run: npm run lint
         working-directory: objc-web
       - run: npm run typecheck
