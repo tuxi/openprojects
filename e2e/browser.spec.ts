@@ -204,11 +204,41 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await page.getByRole("button", { name: "注册并登录" }).click();
   await expect(page.getByRole("heading", { name: "我的项目库" })).toBeVisible();
 
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${WEB_URL}/zh-Hans`);
-  await page.getByPlaceholder("搜索项目、语言或框架…").fill(TITLE);
-  await page.getByPlaceholder("搜索项目、语言或框架…").press("Enter");
-  await expect(page.getByRole("link", { name: TITLE }).first()).toBeVisible();
-  await page.getByRole("link", { name: TITLE }).first().click();
+  const search = page.getByPlaceholder("搜索项目、语言或框架…");
+  await expect(page.getByTitle("按 / 聚焦搜索")).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+  await search.fill(TITLE);
+  await search.press("Enter");
+  const projectLink = page.getByRole("link", { name: TITLE, exact: true });
+  await expect(projectLink).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("discover-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: testInfo.outputPath("discover-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await projectLink.click();
+
+  const mediaButton = page.getByRole("button", { name: "查看原图", exact: true });
+  await expect(mediaButton).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("detail-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await mediaButton.click();
+  await expect(page.getByRole("dialog", { name: "查看原图" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(mediaButton).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath("detail-mobile.png"), fullPage: true });
+
+  // 获取面板离开视口后，手机端底部入口应出现并能把人带回面板
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const quickAccess = page.getByRole("link", { name: "查看获取方式" });
+  await expect(quickAccess).toBeVisible();
+  await quickAccess.click();
+  await expect(page.locator("#project-access")).toBeInViewport();
+
   await page.getByRole("button", { name: "免费获取" }).click();
   await expect(page.getByRole("heading", { name: "我的项目库" })).toBeVisible();
 
@@ -221,4 +251,51 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   expect(downloaded).not.toBeNull();
   const actual = createHash("sha256").update(readFileSync(downloaded!)).digest("hex");
   expect(actual).toBe(expected);
+});
+
+test("Library 外部渠道只在签发成功后展示提取码", async ({ page }) => {
+  const file = {
+    id: "00000000-0000-4000-8000-000000000001",
+    kind: "source",
+    filename: "external-source.zip",
+    providers: ["baidu", "quark"],
+    bytes: 4096,
+    sha256: null,
+  };
+  await page.route("**/api/v1/library?locale=zh-Hans", (route) => route.fulfill({
+    json: {
+      data: [{
+        entitlement: { id: "external-fixture", scope: "include_future", license: null },
+        project: { slug: "external-fixture", title: "External distribution fixture" },
+        download_state: "available",
+        artifacts: [file],
+      }],
+    },
+  }));
+  let allow = false;
+  await page.route("**/api/v1/downloads", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ artifact_id: file.id });
+    return allow ? route.fulfill({
+      json: { data: { kind: "external", provider: "baidu", url: "https://example.invalid/download", filename: file.filename, access_code: "D3MO", note: "下载后解压" } },
+    }) : route.fulfill({ status: 403, json: { error: { message: "下载权限已拒绝" } } });
+  });
+
+  await page.goto(`${WEB_URL}/zh-Hans/library`);
+  const getFile = page.getByRole("button", { name: "获取", exact: true });
+  const details = page.getByRole("dialog", { name: "下载信息" });
+  await expect(page.getByText("百度网盘 · 夸克网盘")).toBeVisible();
+  await expect(page.getByText("D3MO")).toHaveCount(0);
+  await getFile.click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("下载权限已拒绝");
+  await expect(details).toBeHidden();
+
+  allow = true;
+  await getFile.click();
+  await expect(details.getByText("D3MO")).toBeVisible();
+  await expect(details.getByText("下载后解压")).toBeVisible();
+  await expect(details.getByRole("link", { name: "前往分发渠道" })).toHaveAttribute("href", "https://example.invalid/download");
+  await page.keyboard.press("Escape");
+  await expect(getFile).toBeFocused();
+  await expect(page.getByText("D3MO")).toHaveCount(0);
 });
