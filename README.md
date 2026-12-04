@@ -1,7 +1,7 @@
 # OpenProjects
 
 > **objc.com**
-> Don't start from scratch. ／ 不必从零开始。
+> 创造，从探索开始。 ／ Creation begins with exploration.
 
 面向 AI 时代软件创造者的项目探索平台。
 
@@ -30,8 +30,12 @@
 | 英文定位 | A project exploration platform for software creators in the AI era. |
 | 中文定位 | 面向 AI 时代软件创造者的项目探索平台。 |
 | 品牌宣传 | Explore software. Create with AI. |
-| 英文 Slogan | Don't start from scratch. |
-| 中文 Slogan | 不必从零开始。 |
+| 中文首页主标题 | 创造，从探索开始。 |
+| 英文首页主标题 | Creation begins with exploration. |
+| 中文首页副标题 | 发现真实的软件成果，探索新的可能，创造属于自己的软件。 |
+| 英文首页副标题 | Discover real software projects, explore new possibilities, and build something of your own. |
+| 英文辅助宣传语 | Don't start from scratch. |
+| 中文辅助宣传语 | 不必从零开始。 |
 | 前端工程 | `objc-web` |
 | 后端工程 | `objc-server` |
 | 管理后台 | `objc-admin` |

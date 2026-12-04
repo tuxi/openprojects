@@ -1,8 +1,8 @@
 # objc.com 产品愿景
 
-> Don't start from scratch.
+> 创造，从探索开始。
 >
-> 不必从零开始。
+> Creation begins with exploration.
 
 2026-12-03 · 已评审确认
 
@@ -59,8 +59,12 @@ Outcome-Driven Development 在 objc.com 指的是一种以可观察成果校准�
 | 中文定位 | 面向 AI 时代软件创造者的项目探索平台。 |
 | 英文定位 | A project exploration platform for software creators in the AI era. |
 | 品牌宣传 | Explore software. Create with AI. |
-| 英文 Slogan | Don't start from scratch. |
-| 中文 Slogan | 不必从零开始。 |
+| 中文首页主标题 | 创造，从探索开始。 |
+| 英文首页主标题 | Creation begins with exploration. |
+| 中文首页副标题 | 发现真实的软件成果，探索新的可能，创造属于自己的软件。 |
+| 英文首页副标题 | Discover real software projects, explore new possibilities, and build something of your own. |
+| 英文辅助宣传语 | Don't start from scratch. |
+| 中文辅助宣传语 | 不必从零开始。 |
 
 对外品牌统一使用 **objc.com**。传播以真实成果、探索和继续创造为主线。交易是平台的重要能力，服务于有获取、改造或授权需求的用户。
 
