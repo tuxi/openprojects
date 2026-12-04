@@ -88,7 +88,8 @@ P0 明确不引入：Kubernetes、Kafka、Elasticsearch、微服务拆分。
 | [`docs/PRD.md`](docs/PRD.md) | 阶段性产品需求、P0 验收及 Public Beta 探索验证 | v0.2 |
 | [`docs/LEGAL.md`](docs/LEGAL.md) | 授权、退款、责任、备案与支付合规（待法务确认） | v0.1 |
 | [`docs/SQLC_MIGRATION.md`](docs/SQLC_MIGRATION.md) | 手写 SQL → sqlc 分阶段迁移计划与冻结规则 | v0.1 |
-| [`PUBLIC_BETA_CHECKLIST.md`](PUBLIC_BETA_CHECKLIST.md) | Public Beta 上线验收清单（部署/安全/备份/合规） | v0.1 |
+| [`PUBLIC_BETA_CHECKLIST.md`](PUBLIC_BETA_CHECKLIST.md) | Public Beta 上线验收清单（部署/安全/备份/合规） | 持续更新 |
+| [`docs/PROJECT_PUBLISH_RUNBOOK.md`](docs/PROJECT_PUBLISH_RUNBOOK.md) | 真实项目整理、Admin 发布与前台验收 | 运营手册 |
 | [`docs/UI_REVIEW.md`](docs/UI_REVIEW.md) | 基于真实项目的 UI/UX 评审记录 | v0.1 |
 | `docs/ROADMAP.md` | 版本规划 | 待编写 |
 
