@@ -4,6 +4,7 @@ import type { ApiError, ArtifactBrief, LibraryItem, operations } from "@objc/api
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loginHref } from "@/lib/auth-return";
+import { LibraryHeading, LibrarySkeleton, LibraryState } from "./LibraryStates";
 import { useWebSession } from "./WebSession";
 import { formatFileSize } from "@/lib/format";
 import { getDict, providerLabel, uiCopy } from "@/lib/i18n";
@@ -28,8 +29,9 @@ function LibraryView({ locale }: { locale: string }) {
   const request = useRef<AbortController | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [external, setExternal] = useState<DownloadResponse["data"]>();
+  const [external, setExternal] = useState<DownloadResponse["data"] & { bytes: ArtifactBrief["bytes"] }>();
   const [copyStatus, setCopyStatus] = useState("");
+  const [expired, setExpired] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const code = useRef<HTMLElement>(null);
   const downloadTrigger = useRef<HTMLButtonElement>(null);
@@ -67,6 +69,27 @@ function LibraryView({ locale }: { locale: string }) {
     if (external && !dialog.current?.open) dialog.current?.showModal();
   }, [external]);
 
+  useEffect(() => {
+    if (!external?.expires_at) return;
+    const deadline = Date.parse(external.expires_at);
+    let timer: number;
+    function check() {
+      window.clearTimeout(timer);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        setExpired(true);
+      } else if (Number.isFinite(remaining)) {
+        timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647));
+      }
+    }
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [external]);
+
   async function download(file: ArtifactBrief, trigger: HTMLButtonElement) {
     setBusy(file.id);
     setMessage("");
@@ -100,7 +123,8 @@ function LibraryView({ locale }: { locale: string }) {
         window.location.assign(signed.url);
       } else if (signed.kind === "external") {
         setCopyStatus("");
-        setExternal(signed);
+        setExpired(!!signed.expires_at && Date.parse(signed.expires_at) <= Date.now());
+        setExternal({ ...signed, bytes: file.bytes });
       }
     } catch {
       setMessage(ui.networkError);
@@ -110,7 +134,11 @@ function LibraryView({ locale }: { locale: string }) {
   }
 
   async function copyAccessCode() {
-    if (!external?.access_code) return;
+    if (!external?.access_code || expired) return;
+    if (external.expires_at && Date.parse(external.expires_at) <= Date.now()) {
+      setExpired(true);
+      return;
+    }
     try {
       await navigator.clipboard.writeText(external.access_code);
       setCopyStatus(ui.copied);
@@ -132,28 +160,19 @@ function LibraryView({ locale }: { locale: string }) {
 
   return (
     <div className="pt-6 sm:pt-10">
-      <header className="mb-5 border-b border-ink-200 pb-4">
-        <h1 className="page-title !text-[clamp(2rem,4.5vw,3.6rem)]">{t.navLibrary}</h1>
-      </header>
-
+      <LibraryHeading locale={locale} />
       {message ? <p role="alert" className="mb-3 rounded-lg bg-ink-50 px-3 py-2 text-sm text-red-700">{message}</p> : null}
       {sessionStatus === "loading" || (sessionStatus === "authenticated" && status === "loading") ? (
-        <div role="status" aria-busy="true"><span className="sr-only">{ui.loading}</span><div className="skeleton h-24" /></div>
+        <LibrarySkeleton locale={locale} />
       ) : sessionStatus === "unavailable" || status === "error" ? (
-        <div className="design-state" role="alert">
-          <p>{ui.networkError}</p>
-          <button type="button" onClick={() => void (sessionStatus === "unavailable" ? refresh() : load())} className="ui-button mt-3">{ui.retry}</button>
-        </div>
+        <LibraryState title={ui.libraryUnavailable} description={ui.networkError} error
+          action={<button type="button" onClick={() => void (sessionStatus === "unavailable" ? refresh() : load())} className="ui-button">{ui.retry}</button>} />
       ) : sessionStatus !== "authenticated" ? (
-        <div className="design-state">
-          <p>{ui.signInLibrary}</p>
-          <Link href={loginPath} className="ui-button ui-primary mt-3">{t.signIn}</Link>
-        </div>
+        <LibraryState title={ui.signInLibrary} description={sessionStatus === "expired" ? ui.sessionExpired : undefined}
+          action={<Link href={loginPath} className="ui-button ui-primary">{t.signIn}</Link>} />
       ) : items.length === 0 ? (
-        <div className="design-state">
-          <p>{ui.emptyLibrary}</p>
-          <Link href={`/${locale}`} className="ui-button mt-3">{t.navDiscover}</Link>
-        </div>
+        <LibraryState title={ui.emptyLibrary} description={ui.libraryEmptyHint}
+          action={<Link href={`/${locale}`} className="ui-button">{ui.explore}</Link>} />
       ) : (
         <div className="divide-y divide-ink-200">
           {items.map(({ project, entitlement, download_state, artifacts }) => (
@@ -167,8 +186,8 @@ function LibraryView({ locale }: { locale: string }) {
                   <span className="tag">{states[download_state]}</span>
                 </div>
                 {entitlement.license ? (
-                  <details className="mt-2 text-xs text-ink-600">
-                    <summary className="min-h-8 cursor-pointer py-1.5">{ui.license} · {entitlement.license.name} v{entitlement.license.version}</summary>
+                  <details className="mt-2 text-sm text-ink-600">
+                    <summary className="min-h-11 cursor-pointer py-3">{ui.license} · {entitlement.license.name} v{entitlement.license.version}</summary>
                     <p className="whitespace-pre-wrap break-words">{entitlement.license.summary_md}</p>
                   </details>
                 ) : null}
@@ -207,20 +226,32 @@ function LibraryView({ locale }: { locale: string }) {
           <>
             <div className="mb-3 flex items-center justify-between gap-3 border-b border-ink-200 pb-2">
               <h2 id="download-dialog-title" className="text-xl font-semibold tracking-tight">{ui.downloadInfo}</h2>
-              <button type="button" aria-label={ui.close} onClick={() => dialog.current?.close()} className="ui-button !min-h-9 !px-3">×</button>
+              <button type="button" aria-label={ui.close} onClick={() => dialog.current?.close()} className="ui-button !min-h-11 !min-w-11 !px-3">×</button>
             </div>
             <p className="text-sm font-medium">{providerLabel(locale, external.provider)}</p>
-            <p className="mono mt-1 break-all text-xs text-ink-600">{external.filename}</p>
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-ink-600">
+              <span className="mono break-all">{external.filename}</span>
+              <span>{external.bytes == null ? ui.sizeUnknown : formatFileSize(external.bytes, locale)}</span>
+            </p>
             {external.note ? <p className="mt-3 whitespace-pre-wrap break-words text-sm text-ink-600">{external.note}</p> : null}
             {external.expires_at ? <p className="mt-2 text-xs text-ink-600">{ui.expires} · <time dateTime={external.expires_at}>{new Date(external.expires_at).toLocaleString(locale)}</time></p> : null}
-            {external.access_code ? (
+            {!expired && external.access_code ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ink-50 p-3">
                 <div><span className="block text-xs text-ink-600">{ui.accessCode}</span><code ref={code} className="mono break-all text-xl font-semibold">{external.access_code}</code></div>
                 <button type="button" className="ui-button" onClick={copyAccessCode}>{copyStatus === ui.copied ? ui.copied : ui.copyCode}</button>
                 <span className="w-full text-xs text-ink-600" role="status">{copyStatus}</span>
               </div>
             ) : null}
-            <a href={external.url} target="_blank" rel="noopener noreferrer" className="ui-button ui-primary mt-4 w-full">{ui.visitChannel} <span aria-hidden="true">↗</span></a>
+            {expired ? <p role="status" className="mt-4 text-sm text-ink-600">{ui.downloadExpired}</p> : (
+              <a href={external.url} target="_blank" rel="noopener noreferrer" className="ui-button ui-primary mt-4 w-full"
+                onClick={(event) => {
+                  if (!external.expires_at || !(Date.parse(external.expires_at) <= Date.now())) return;
+                  event.preventDefault();
+                  setExpired(true);
+                }}>
+                {ui.visitChannel} <span aria-hidden="true">↗</span>
+              </a>
+            )}
           </>
         ) : null}
       </dialog>

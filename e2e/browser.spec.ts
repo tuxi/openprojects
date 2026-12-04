@@ -280,6 +280,10 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await expect(page.getByText("当前暂无可用试玩入口")).toBeVisible();
   await expect(page.getByRole("link", { name: /验证信息对应 v1.0.0/ })).toHaveAttribute("href", "#project-verification");
   await expect(page.locator("#project-verification")).toContainText("最近运行验证");
+  await expect(page.getByRole("link", { name: "成果与限制" })).toHaveAttribute("href", "#project-outcomes");
+  await expect(page.locator("#project-access:visible").getByRole("combobox")).toHaveCount(0);
+  await expect(page.locator("#project-access:visible")).toContainText("v1.0.0");
+  await expect(page.getByText("登录后可免费领取。")).toBeVisible();
 
   const mediaButton = page.getByRole("button", { name: "查看原图", exact: true });
   await expect(mediaButton).toBeVisible();
@@ -355,7 +359,13 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
     await page.mouse.click(6, viewport.height - 4);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
   }
+  await page.goto(`${WEB_URL}/en/library`);
+  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Explore projects" })).toHaveAttribute("href", "/en");
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Contact objc.com" })).toHaveAttribute("href", "mailto:code@objc.com");
   await page.goto(`${WEB_URL}/zh-Hans/projects/${SLUG}`);
+  await expect(webHeader.getByRole("button", { name: "账号菜单" })).toBeVisible();
+  await expect(page.getByText("登录后可免费领取。")).toHaveCount(0);
   await claim.click();
   await expect(page.getByRole("heading", { name: "我的项目库" })).toBeVisible();
   await openSearch.click();
@@ -486,11 +496,12 @@ test("Library 外部渠道只在签发成功后展示提取码", async ({ page }
     },
   }));
   let allow = false;
+  let expiresAt: string | undefined;
   await page.route("**/api/v1/downloads", (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({ artifact_id: file.id });
     return allow ? route.fulfill({
-      json: { data: { kind: "external", provider: "baidu", url: "https://example.invalid/download", filename: file.filename, access_code: "D3MO", note: "下载后解压" } },
+      json: { data: { kind: "external", provider: "baidu", url: "https://example.invalid/download", filename: file.filename, access_code: "D3MO", note: "下载后解压", expires_at: expiresAt } },
     }) : route.fulfill({ status: 403, json: { error: { message: "下载权限已拒绝" } } });
   });
 
@@ -507,8 +518,19 @@ test("Library 外部渠道只在签发成功后展示提取码", async ({ page }
   await getFile.click();
   await expect(details.getByText("D3MO")).toBeVisible();
   await expect(details.getByText("下载后解压")).toBeVisible();
+  await expect(details.getByText("4 KB")).toBeVisible();
   await expect(details.getByRole("link", { name: "前往分发渠道" })).toHaveAttribute("href", "https://example.invalid/download");
   await page.keyboard.press("Escape");
   await expect(getFile).toBeFocused();
+  await expect(page.getByText("D3MO")).toHaveCount(0);
+
+  const now = new Date();
+  await page.clock.install({ time: now });
+  expiresAt = new Date(now.getTime() + 60_000).toISOString();
+  await getFile.click();
+  await expect(details.getByText("D3MO")).toBeVisible();
+  await page.clock.fastForward(61_000);
+  await expect(details.getByText("链接已过期，请关闭窗口并重新获取。")).toBeVisible();
+  await expect(details.getByRole("link", { name: "前往分发渠道" })).toHaveCount(0);
   await expect(page.getByText("D3MO")).toHaveCount(0);
 });

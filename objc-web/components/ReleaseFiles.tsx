@@ -16,14 +16,21 @@ export function ReleaseFiles({ releases, locale }: {
   const ui = uiCopy(locale);
   return (
     <div className="border-t border-ink-200 px-4 py-3">
-      <label className="flex items-center justify-between gap-3 text-sm font-medium">
-        {d.versionKey}
-        <select value={release.id} onChange={(event) => setSelected(event.target.value)} className="mono min-h-9 max-w-[65%] rounded-md border border-ink-300 bg-white px-2 text-xs">
-          {releases.map((item) => <option key={item.id} value={item.id}>v{item.version}</option>)}
-        </select>
-      </label>
-      {release.download_status === "disabled" ? <p className="mt-2 text-xs text-ink-600">{ui.releaseDisabled}</p> : null}
+      {releases.length > 1 ? (
+        <label className="flex items-center justify-between gap-3 text-sm font-medium">
+          {d.versionKey}
+          <select value={release.id} onChange={(event) => setSelected(event.target.value)} className="mono min-h-11 max-w-[65%] rounded-md border border-ink-300 bg-white px-2 text-base sm:text-sm">
+            {releases.map((item) => <option key={item.id} value={item.id}>v{item.version}</option>)}
+          </select>
+        </label>
+      ) : (
+        <p className="flex items-baseline justify-between gap-3 text-sm font-medium">
+          {d.versionKey}<span className="mono break-all">v{release.version}</span>
+        </p>
+      )}
+      <p className="mt-1 text-xs leading-5 text-ink-600">{ui.versionPreview}</p>
       <div aria-live="polite">
+        {release.download_status === "disabled" ? <p className="mt-2 text-xs text-ink-600">{ui.releaseDisabled}</p> : null}
         {release.artifacts.length > 0 ? (
           <ul className="mt-2 divide-y divide-ink-200">
             {release.artifacts.map((file) => (

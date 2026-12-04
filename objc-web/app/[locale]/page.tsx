@@ -96,7 +96,7 @@ export default async function DiscoverPage({
               return (
                 <Link key={tab.slug} href={withParam(locale, pm, { category: tab.slug || null })} scroll={false}
                   aria-current={active ? "page" : undefined}
-                  className="shrink-0 border-b-2 border-transparent px-0.5 py-3 text-ink-600 hover:text-ink-900 aria-[current=page]:border-accent-600 aria-[current=page]:font-semibold aria-[current=page]:text-ink-900">
+                  className="inline-flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-0.5 py-2 text-ink-600 hover:text-ink-900 aria-[current=page]:border-accent-600 aria-[current=page]:font-semibold aria-[current=page]:text-ink-900">
                   {tab.name}
                 </Link>
               );

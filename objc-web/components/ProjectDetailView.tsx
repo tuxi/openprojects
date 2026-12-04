@@ -67,6 +67,7 @@ export function ProjectDetailView({
     ? externalDemo ? null : packageDemo ? ui.demoSignIn : ui.noDemo
     : ui.demoBlocked;
   const showMobileAccess = !previewToken && !project.download_blocked && project.offers.some((o) => o.access_policy === "login" || (o.access_policy === "public" && o.external_url));
+  const hasOutcomeNotes = [project.what_works_md, project.not_implemented_md, project.known_issues_md, project.completion_note_md].some(note => note?.trim());
   const toolTags = orderTags(project.tags);
   // 首屏只回答「是什么平台上的东西」，语言/框架留给技术规格
   const platforms = toolTags.filter((tag) => tag.kind === "platform").map((tag) => tag.name);
@@ -194,6 +195,9 @@ export function ProjectDetailView({
               <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-ink-600">
                 {demoNote ? <li>{demoNote}</li> : null}
                 {items[0] ? <li>{l.purpose[items[0].purpose]}</li> : null}
+                {hasOutcomeNotes ? (
+                  <li><a href="#project-outcomes" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-900">{ui.outcomesAndLimits}</a></li>
+                ) : null}
                 <li>
                   {latest ? (
                     <a href="#project-verification" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-900">
@@ -234,7 +238,7 @@ export function ProjectDetailView({
           </aside>
 
           <div className="detail-body flex flex-col gap-5">
-          <section className="flex flex-col gap-5" lang={contentLocale}>
+          <section id="project-outcomes" className="scroll-mt-4 flex flex-col gap-5" lang={contentLocale}>
             <Block title={d.about} body={project.description_md} />
             <Block title={t.whatWorks} body={project.what_works_md} />
             {project.not_implemented_md ? (
@@ -567,11 +571,12 @@ function OffersCard({
   d: ReturnType<typeof getDict>["detail"];
   preview?: boolean;
 }) {
+  const ui = uiCopy(locale);
   return (
     <section className="rounded-xl border border-ink-200 bg-ink-50 p-4">
-      <SectionTitle>{t.offers}</SectionTitle>
+      <SectionTitle>{offers.length ? t.offers : t.showOnly}</SectionTitle>
       {offers.length === 0 ? (
-        <p className="px-3 py-6 text-center text-[12px] text-ink-400">{t.showOnly}</p>
+        <p className="text-sm leading-6 text-ink-600">{ui.showOnlyHint}</p>
       ) : (
         <ul>
           {offers.map((o) => (
@@ -586,7 +591,7 @@ function OffersCard({
               </p>
               {o.license?.summary_md ? (
                 <details className="mt-2 border-t border-ink-200 pt-2 text-xs text-ink-600">
-                  <summary className="cursor-pointer font-semibold">{uiCopy(locale).license}</summary>
+                  <summary className="cursor-pointer font-semibold">{ui.license}</summary>
                   <p className="mt-1 whitespace-pre-wrap break-words">{o.license.summary_md}</p>
                 </details>
               ) : null}
@@ -596,7 +601,7 @@ function OffersCard({
                   disabled
                   className="ui-button mt-2 w-full"
                 >
-                  {uiCopy(locale).previewClaim}
+                  {ui.previewClaim}
                 </button>
               ) : o.access_policy === "login" ? (
                 <ClaimButton offerId={o.id} projectSlug={projectSlug} locale={locale} label={t.getFree} />

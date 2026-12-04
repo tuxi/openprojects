@@ -70,7 +70,10 @@ export function ClaimButton({
         {busy ? ui.loading : label}
         {!busy ? <span aria-hidden="true">→</span> : null}
       </button>
-      {scopeLabel ? <p className="mt-1 text-[10px] text-ink-400">{scopeLabel}</p> : null}
+      {session.status === "anonymous" || session.status === "expired" ? (
+        <p className="mt-1 text-xs text-ink-600">{ui.claimSignInHint}</p>
+      ) : null}
+      {scopeLabel ? <p className="mt-1 text-xs text-ink-600">{scopeLabel}</p> : null}
       {err ? <p role="alert" className="mt-2 text-xs text-red-700">{err}</p> : null}
     </div>
   );

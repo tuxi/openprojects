@@ -40,7 +40,9 @@ function Form({ locale }: { locale: string }) {
       });
       if (!res.ok) {
         const b = await res.json().catch(() => null) as ApiError | null;
-        setErr(b?.error?.message ?? ui.authFailed);
+        setErr(b?.error?.code === "INVALID_CREDENTIALS" ? ui.authInvalidCredentials
+          : res.status === 429 ? ui.authRateLimited
+          : ui.authFailed);
         setBusy(false);
         return;
       }
@@ -101,12 +103,13 @@ function Form({ locale }: { locale: string }) {
           />
         </label>
 
-        {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
+        {err ? <p id="auth-error" role="alert" className="text-sm text-red-700">{err}</p> : null}
 
         <button
           type="submit"
           disabled={busy}
           aria-busy={busy}
+          aria-describedby={err ? "auth-error" : undefined}
           className="ui-button ui-primary mt-0.5 !min-h-11 !text-sm"
         >
           {busy ? ui.loading : mode === "login" ? t.signIn : ui.authSignUp}
