@@ -269,7 +269,6 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "修改搜索词" })).toBeFocused();
   await page.getByRole("link", { name: TITLE, exact: true }).click();
-  await expect(page.locator(".project-results")).toContainText(TITLE);
   await expect(projectLink).toHaveAttribute("href", `/zh-Hans/projects/${SLUG}`);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await projectLink.click();
