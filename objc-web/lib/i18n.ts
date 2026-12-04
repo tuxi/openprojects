@@ -4,7 +4,9 @@ export const brandCampaign = "Explore software. Create with AI.";
 
 export type Dict = {
   brandTagline: string;
-  slogan: string;
+  brandHeadline: string;
+  brandSubtitle: string;
+  supportingSlogan: string;
   icpLicense: string;
   searchPlaceholder: string;
   navDiscover: string;
@@ -103,7 +105,9 @@ export type Dict = {
 export const dict: Record<string, Dict> = {
   "zh-Hans": {
     brandTagline: "面向 AI 时代软件创造者的项目探索平台。",
-    slogan: "不必从零开始。",
+    brandHeadline: "创造，从探索开始。",
+    brandSubtitle: "发现真实的软件成果，探索新的可能，创造属于自己的软件。",
+    supportingSlogan: "不必从零开始。",
     icpLicense: "京ICP备19030687号-2",
     searchPlaceholder: "搜索项目、玩法或功能…",
     navDiscover: "发现",
@@ -215,7 +219,9 @@ export const dict: Record<string, Dict> = {
   },
   en: {
     brandTagline: "A project exploration platform for software creators in the AI era.",
-    slogan: "Don't start from scratch.",
+    brandHeadline: "Creation begins with exploration.",
+    brandSubtitle: "Discover real software projects, explore new possibilities, and build something of your own.",
+    supportingSlogan: "Don't start from scratch.",
     icpLicense: "京ICP备19030687号-2",
     searchPlaceholder: "Projects, features, or gameplay…",
     navDiscover: "Discover",

@@ -18,14 +18,14 @@ header a {
   font-size: 1.75rem; font-weight: 790; line-height: 1; letter-spacing: -.075em; text-decoration: none;
 }
 main { padding-block: clamp(3rem, 12vw, 9rem); }
-header a span, h1 span, .slogan span { color: var(--brand); }
+header a span, h1 span, .secondary-title span { color: var(--brand); }
 h1, p { margin: 0; }
-h1 { font-size: clamp(2.3rem, 7vw, 5rem); line-height: 1.12; letter-spacing: -.07em; }
+h1 { text-wrap: balance; font-size: clamp(2.3rem, 7vw, 5rem); line-height: 1.12; letter-spacing: -.07em; }
 .status {
   display: inline-block; margin-block-end: 1.25rem; padding: .35rem .6rem; border-radius: 6px;
   background: var(--surface-muted); color: var(--muted); font-size: .8rem;
 }
-.slogan { margin-block-start: .35rem; font-size: clamp(1.25rem, 4vw, 2.4rem); font-weight: 690; letter-spacing: -.04em; }
+.secondary-title { text-wrap: balance; margin-block-start: .35rem; font-size: clamp(1.25rem, 4vw, 2.4rem); font-weight: 690; letter-spacing: -.04em; }
 .description { margin-block: 1.3rem; color: var(--muted); line-height: 1.6; }
 .description p + p { margin-block-start: .2rem; }
 .campaign { font-weight: 650; color: var(--brand); }

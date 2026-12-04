@@ -82,9 +82,9 @@ export default async function DiscoverPage({
       <section className="pb-5 pt-6 md:pb-8 md:pt-9">
         <p className="mb-2 text-xs font-semibold text-accent-600 md:text-sm">{brandCampaign}</p>
         <h1 className="discover-title">
-          {t.slogan.slice(0, -1)}<span className="text-accent-600">{t.slogan.slice(-1)}</span>
+          {t.brandHeadline.slice(0, -1)}<span className="text-accent-600">{t.brandHeadline.slice(-1)}</span>
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-ink-600 md:text-base">{t.brandTagline}</p>
+        <p className="mt-2 text-sm leading-relaxed text-ink-600 md:text-base">{t.brandSubtitle}</p>
       </section>
 
       <section aria-labelledby="discover-heading">

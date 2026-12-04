@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Header } from "@/components/Header";
 import { WebSession } from "@/components/WebSession";
-import { brandCampaign, getDict, uiCopy } from "@/lib/i18n";
+import { getDict, uiCopy } from "@/lib/i18n";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
   const t = getDict(locale);
-  const title = `objc.com — ${t.slogan}`;
-  const description = `${t.brandTagline} ${brandCampaign}`;
+  const title = `objc.com — ${t.brandHeadline}`;
+  const description = `${t.brandTagline} ${t.brandSubtitle}`;
 
   return {
     title: { default: title, template: "%s · objc.com" },
@@ -38,7 +38,7 @@ export default async function LocaleLayout({
       <footer className="border-t border-ink-200 bg-white">
         <div className="site-wrap flex flex-wrap items-center gap-x-4 gap-y-2 py-5 text-[11px] text-ink-400">
           <span className="wordmark !text-lg text-ink-900">objc<span className="wordmark-dot">.</span>com</span>
-          <span>{t.slogan}</span>
+          <span>{t.supportingSlogan}</span>
           <a href="mailto:code@objc.com" className="text-ink-600 hover:text-ink-900 hover:underline">{uiCopy(locale).contact}</a>
           <span className="sm:ml-auto">© 2026 objc.com</span>
           <a

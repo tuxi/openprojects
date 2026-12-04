@@ -57,7 +57,7 @@
   .tag { @apply inline-flex items-center rounded-md bg-ink-100 px-2 py-0.5 text-[11px] font-medium leading-4 text-ink-600; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
   .page-title { font-size: clamp(2rem, 5vw, 4.3rem); font-weight: 770; letter-spacing: -.065em; line-height: 1.06; overflow-wrap: anywhere; }
-  .discover-title { font-size: clamp(2rem, 4.3vw, 3.625rem); font-weight: 790; letter-spacing: -.075em; line-height: 1.08; }
+  .discover-title { text-wrap: balance; font-size: clamp(2rem, 4.3vw, 3.625rem); font-weight: 790; letter-spacing: -.075em; line-height: 1.08; }
   .design-state { @apply rounded-lg bg-ink-50 px-5 py-10 text-center; }
   .project-results { container-type: inline-size; min-width: 0; }
   .category-rail { position: relative; min-width: 0; }

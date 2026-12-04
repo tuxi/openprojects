@@ -202,18 +202,24 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   const signIn = webHeader.getByRole("link", { name: "登录", exact: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${WEB_URL}/en`);
-  await expect(page).toHaveTitle("objc.com — Don't start from scratch.");
+  await expect(page).toHaveTitle("objc.com — Creation begins with exploration.");
+  await expect(page.getByRole("heading", { name: "Creation begins with exploration.", level: 1 })).toBeVisible();
+  await expect(page.getByText("Discover real software projects, explore new possibilities, and build something of your own.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("contentinfo").getByText("Don't start from scratch.", { exact: true })).toBeVisible();
   await expect(webHeader.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   await expect(webHeader.getByRole("link", { name: "Sign up", exact: true })).toBeVisible();
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     "content",
-    "A project exploration platform for software creators in the AI era. Explore software. Create with AI.",
+    "A project exploration platform for software creators in the AI era. Discover real software projects, explore new possibilities, and build something of your own.",
   );
   await page.goto(`${WEB_URL}/zh-Hans`);
-  await expect(page).toHaveTitle("objc.com — 不必从零开始。");
+  await expect(page).toHaveTitle("objc.com — 创造，从探索开始。");
+  await expect(page.getByRole("heading", { name: "创造，从探索开始。", level: 1 })).toBeVisible();
+  await expect(page.getByText("发现真实的软件成果，探索新的可能，创造属于自己的软件。", { exact: true })).toBeVisible();
+  await expect(page.getByRole("contentinfo").getByText("不必从零开始。", { exact: true })).toBeVisible();
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     "content",
-    "面向 AI 时代软件创造者的项目探索平台。 Explore software. Create with AI.",
+    "面向 AI 时代软件创造者的项目探索平台。 发现真实的软件成果，探索新的可能，创造属于自己的软件。",
   );
   const search = page.getByRole("searchbox", { name: "搜索", exact: true });
   const openSearch = webHeader.getByRole("button", { name: "搜索项目" });
