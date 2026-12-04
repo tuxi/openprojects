@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { EditSearch, FocusSearchResults, MobileFilters } from "@/components/DiscoverActions";
+import { CategoryRail, EditSearch, FocusSearchResults, MobileFilters } from "@/components/DiscoverActions";
 import { clearFiltersHref, filterKeys, FilterPanel, hrefWith, toParamMap, type ParamMap } from "@/components/FilterPanel";
 import { ProjectCard } from "@/components/ProjectCard";
 import { listCategories, listProjects, listTags } from "@/lib/api";
@@ -90,7 +90,7 @@ export default async function DiscoverPage({
       <section aria-labelledby="discover-heading">
         <div className="border-b border-ink-200 md:flex md:min-h-12 md:items-center md:justify-between md:gap-4">
           <h2 id="discover-heading" className="shrink-0 text-xl font-semibold tracking-tight md:text-[22px]">{ui.explore}</h2>
-          <nav aria-label={t.allProjects} className="flex min-w-0 gap-4 overflow-x-auto text-[13px] md:gap-5">
+          <CategoryRail label={t.allProjects} activeCategory={pm.category?.[0] ?? ""}>
             {tabs.map((tab) => {
               const active = (pm.category?.[0] ?? "") === tab.slug;
               return (
@@ -101,7 +101,7 @@ export default async function DiscoverPage({
                 </Link>
               );
             })}
-          </nav>
+          </CategoryRail>
         </div>
 
         <div className="grid gap-3 pt-3 md2:grid-cols-[179px_minmax(0,1fr)] md2:gap-7 md2:pt-4">
@@ -115,7 +115,7 @@ export default async function DiscoverPage({
             </MobileFilters>
 
             <FocusSearchResults />
-            <div id="discover-results" tabIndex={-1} className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2 text-[13px] text-ink-600">
+            <div id="discover-results" tabIndex={-1} className="discover-results-focus mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2 text-[13px] text-ink-600">
               <span role="status">{unavailable ? "" : t.projectUnit(total)}</span>
               <div className="flex items-center gap-2">
                 <span>{t.sortLabel}</span>

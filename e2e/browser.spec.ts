@@ -255,7 +255,9 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
   await mobileFilters.locator("summary").first().click();
   await expect(mobileFilters.locator('a[aria-current="true"]').filter({ hasText: "macOS" })).toBeVisible();
   await mobileFilters.getByRole("button", { name: "查看结果" }).click();
-  await expect(page.locator("#discover-results")).toBeFocused();
+  const results = page.locator("#discover-results:visible");
+  await expect(results).toBeFocused();
+  await expect(results).toHaveCSS("outline-style", "none");
   await mobileFilters.locator("summary").first().click();
   await mobileFilters.getByRole("link", { name: "清除筛选", exact: true }).click();
   await expect(page).toHaveURL(`${WEB_URL}/zh-Hans?${new URLSearchParams({ q: TITLE, category: "tools", sort: "featured" })}#discover-results`);
@@ -359,8 +361,49 @@ test("Admin 建项目 → 发布 → Web 搜索 → 注册领取 → 下载哈�
     await page.mouse.click(6, viewport.height - 4);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
   }
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`${WEB_URL}/en`);
+  const categories = page.getByRole("navigation", { name: "All projects" });
+  await expect(categories.locator("..")).toHaveAttribute("data-more-right", "true");
+  const lastCategory = await categories.getByRole("link").last().getAttribute("href");
+  expect(lastCategory).toBeTruthy();
+  await page.goto(new URL(lastCategory!, WEB_URL).href);
+  await expect(categories.locator("..")).toHaveAttribute("data-more-left", "true");
+  await expect.poll(() => categories.locator('[aria-current="page"]').evaluate((selected) => {
+    const tab = selected.getBoundingClientRect();
+    const rail = selected.parentElement!.getBoundingClientRect();
+    return tab.left >= rail.left - 1 && tab.right <= rail.right + 1;
+  })).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let releaseLibrary!: () => void;
+  const delayedLibrary = new Promise<void>((resolve) => { releaseLibrary = resolve; });
+  const libraryRoute = "**/api/v1/library?locale=en";
+  await page.route(libraryRoute, async (route) => {
+    await delayedLibrary;
+    await route.continue();
+  });
   await page.goto(`${WEB_URL}/en/library`);
-  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  const loadingLibrary = page.locator('main [role="status"][aria-busy="true"]');
+  const libraryTitle = page.getByRole("main").getByRole("heading", { level: 1 });
+  try {
+    await expect(loadingLibrary).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeHidden();
+    const topDuringLoading = (await libraryTitle.boundingBox())?.y;
+    expect(topDuringLoading).toBeDefined();
+    const skeleton = loadingLibrary.locator(".skeleton").first();
+    expect(await skeleton.evaluate((node) => getComputedStyle(node, "::after").animationName)).toBe("none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await expect.poll(() => skeleton.evaluate((node) => getComputedStyle(node, "::after").animationName)).toBe("skeleton-sweep");
+    releaseLibrary();
+    await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+    expect((await libraryTitle.boundingBox())?.y).toBe(topDuringLoading);
+  } finally {
+    releaseLibrary();
+    await page.unroute(libraryRoute);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("main").getByRole("link", { name: "Explore projects" })).toHaveAttribute("href", "/en");
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Contact objc.com" })).toHaveAttribute("href", "mailto:code@objc.com");
   await page.goto(`${WEB_URL}/zh-Hans/projects/${SLUG}`);
