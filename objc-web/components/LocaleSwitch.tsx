@@ -18,7 +18,7 @@ export function LocaleSwitch({ locale, path }: { locale: string; path: string })
   const query = params.toString();
   return (
     <Link href={`/${nextLocale}${path}${query ? `?${query}` : ""}${anchor}`} lang={nextLocale} aria-label={uiCopy(locale).switchLanguage}
-      className="whitespace-nowrap text-xs font-semibold text-ink-600 hover:text-ink-900">
+      className="inline-flex min-h-11 min-w-10 items-center justify-center rounded-lg whitespace-nowrap text-xs font-semibold text-ink-600 hover:bg-ink-50 hover:text-ink-900 active:bg-accent-50 md:min-h-10">
       {locale === "en" ? "中文" : "EN"}
     </Link>
   );

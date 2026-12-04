@@ -466,7 +466,7 @@ export function orderTags<T extends { kind: string; name: string }>(tags: T[]): 
 
 const ui = {
   "zh-Hans": {
-    navigation: "主导航", switchLanguage: "切换到英文", search: "搜索", searchShortcut: "按 / 聚焦搜索",
+    navigation: "主导航", switchLanguage: "切换到英文", search: "搜索", searchShortcut: "按 / 打开搜索",
     explore: "探索项目", loading: "正在载入…", retry: "重试", remove: "移除", close: "关闭",
     previous: "上一张", next: "下一张", quickAccess: "查看获取方式", previewClaim: "预览态不可领取",
     claimError: "领取失败，请重试。", noCover: "暂无封面", sizeUnknown: "大小待补充", channels: "分发渠道",
@@ -474,6 +474,7 @@ const ui = {
     copyCode: "复制提取码", copied: "已复制", copyFailed: "复制失败，可手动复制提取码。",
     visitChannel: "前往分发渠道", networkError: "请求失败，请重试。", noChannel: "该文件当前没有可用渠道。",
     downloadDenied: "无法下载", signInLibrary: "请先登录查看已获取的项目", signOut: "退出登录", signOutFailed: "退出登录失败，请重试。",
+    globalSearch: "搜索项目", globalSearchHint: "输入项目名称、功能、玩法、效果或技术关键词。", searchKeyHelp: "Enter 搜索 · Esc 关闭",
     editSearch: "修改搜索词", clearFilters: "清除筛选", viewResults: "查看结果",
     searchExamples: "也可以试试搜索这些已发布项目",
     experienceEvidence: "体验与验证", tryDemo: "打开试玩", demoPackage: "查看试玩包", demoSignIn: "登录后可获取试玩包",
@@ -497,7 +498,7 @@ const ui = {
     providers: { platform: "平台托管", baidu: "百度网盘", quark: "夸克网盘", aliyun_drive: "阿里云盘", google_drive: "Google Drive", github: "GitHub", gitlab: "GitLab", gitee: "Gitee", official: "官方渠道", other: "其他渠道" },
   },
   en: {
-    navigation: "Main navigation", switchLanguage: "Switch to Chinese", search: "Search", searchShortcut: "Press / to focus search",
+    navigation: "Main navigation", switchLanguage: "Switch to Chinese", search: "Search", searchShortcut: "Press / to open search",
     explore: "Explore projects", loading: "Loading…", retry: "Try again", remove: "Remove", close: "Close",
     previous: "Previous image", next: "Next image", quickAccess: "See access options", previewClaim: "Claiming is disabled in preview",
     claimError: "Could not claim this project. Try again.", noCover: "No cover", sizeUnknown: "Size unknown", channels: "Distribution",
@@ -505,6 +506,7 @@ const ui = {
     copyCode: "Copy access code", copied: "Copied", copyFailed: "Copy failed. Copy the access code manually.",
     visitChannel: "Open provider", networkError: "The request failed. Try again.", noChannel: "This file has no available channel.",
     downloadDenied: "Download denied", signInLibrary: "Sign in to see your library", signOut: "Sign out", signOutFailed: "Couldn't sign out. Try again.",
+    globalSearch: "Search projects", globalSearchHint: "Search by project name, feature, gameplay idea, outcome, or technology.", searchKeyHelp: "Enter to search · Esc to close",
     editSearch: "Edit search", clearFilters: "Clear filters", viewResults: "View results",
     searchExamples: "Try looking for one of these published projects",
     experienceEvidence: "Experience and evidence", tryDemo: "Open demo", demoPackage: "See demo package", demoSignIn: "Sign in to get the demo package",

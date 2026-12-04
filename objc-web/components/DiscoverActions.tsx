@@ -1,19 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { getDict, uiCopy } from "@/lib/i18n";
+import { useGlobalSearch } from "./GlobalSearch";
 
 export function EditSearch({ label }: { label: string }) {
-  return (
-    <button type="button" className="ui-button" onClick={() => {
-      const input = document.getElementById("discover-query");
-      if (input instanceof HTMLInputElement) {
-        input.focus();
-        input.select();
-      }
-    }}>{label}</button>
-  );
+  const open = useGlobalSearch();
+  return <button type="button" className="ui-button" onClick={(event) => open(event.currentTarget, true)}>{label}</button>;
+}
+
+export function FocusSearchResults() {
+  useEffect(() => {
+    if (window.location.hash === "#discover-results") document.getElementById("discover-results")?.focus({ preventScroll: true });
+  }, []);
+  return null;
 }
 
 export function MobileFilters({ locale, activeCount, children }: { locale: string; activeCount: number; children: ReactNode }) {

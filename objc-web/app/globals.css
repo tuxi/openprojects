@@ -57,14 +57,32 @@
   .tag { @apply inline-flex items-center rounded-md bg-ink-100 px-2 py-0.5 text-[11px] font-medium leading-4 text-ink-600; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
   .page-title { font-size: clamp(2rem, 5vw, 4.3rem); font-weight: 770; letter-spacing: -.065em; line-height: 1.06; overflow-wrap: anywhere; }
-  .discover-title { font-size: clamp(2.1rem, 5.2vw, 4.6rem); font-weight: 790; letter-spacing: -.075em; line-height: 1.08; }
+  .discover-title { font-size: clamp(2rem, 4.3vw, 3.625rem); font-weight: 790; letter-spacing: -.075em; line-height: 1.08; }
   .design-state { @apply rounded-lg bg-ink-50 px-5 py-10 text-center; }
   .project-results { container-type: inline-size; min-width: 0; }
   .project-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem .75rem; }
   @media (min-width: 761px) {
     .project-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(218px, 24cqw, 268px)), 1fr)); gap: 1.875rem 1.375rem; }
   }
-  .search-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .header-search {
+    display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+    width: 44px; min-height: 44px; border: 1px solid transparent; border-radius: var(--radius);
+    color: var(--muted); font-size: .8125rem; font-weight: 650;
+  }
+  .header-search:hover { background: var(--surface-muted); }
+  .header-search:active { background: var(--brand-soft); color: var(--brand); }
+  dialog.global-search-dialog {
+    width: min(590px, calc(100% - 32px)); max-height: calc(100dvh - 2rem);
+    margin: min(7vh, 48px) auto 0; padding: 0;
+  }
+  @media (min-width: 768px) {
+    .header-search {
+      justify-content: flex-start; width: 148px; min-height: 40px;
+      padding-inline: .75rem; border-color: var(--control-line);
+    }
+    dialog.global-search-dialog { margin-top: min(14vh, 110px); }
+  }
+  @media (min-width: 1024px) { .header-search { width: 174px; } }
   .detail-grid { display: grid; grid-template-areas: "gallery" "access" "body" "facts"; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .detail-media { grid-area: gallery; min-width: 0; }
   .detail-access { grid-area: access; min-width: 0; scroll-margin-top: 12px; }

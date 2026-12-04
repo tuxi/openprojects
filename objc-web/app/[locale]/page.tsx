@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { EditSearch, MobileFilters } from "@/components/DiscoverActions";
-import { DiscoverSearch } from "@/components/DiscoverSearch";
+import { EditSearch, FocusSearchResults, MobileFilters } from "@/components/DiscoverActions";
 import { clearFiltersHref, filterKeys, FilterPanel, hrefWith, toParamMap, type ParamMap } from "@/components/FilterPanel";
 import { ProjectCard } from "@/components/ProjectCard";
 import { listCategories, listProjects, listTags } from "@/lib/api";
-import { getDict, lex, uiCopy } from "@/lib/i18n";
+import { brandCampaign, getDict, lex, uiCopy } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -80,14 +79,12 @@ export default async function DiscoverPage({
 
   return (
     <>
-      <section className="grid gap-4 py-6 md:grid-cols-[minmax(0,1fr)_minmax(300px,36%)] md:items-center md:gap-8 md:py-11">
-        <div>
-          <h1 className="discover-title">
-            {t.slogan.slice(0, -1)}<span className="text-accent-600">{t.slogan.slice(-1)}</span>
-          </h1>
-          <p className="mt-2 max-w-[47ch] text-sm leading-relaxed text-ink-600 md:text-base">{t.brandTagline}</p>
-        </div>
-        <DiscoverSearch locale={locale} params={pm} />
+      <section className="pb-5 pt-6 md:pb-8 md:pt-9">
+        <p className="mb-2 text-xs font-semibold text-accent-600 md:text-sm">{brandCampaign}</p>
+        <h1 className="discover-title">
+          {t.slogan.slice(0, -1)}<span className="text-accent-600">{t.slogan.slice(-1)}</span>
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-ink-600 md:text-base">{t.brandTagline}</p>
       </section>
 
       <section aria-labelledby="discover-heading">
@@ -117,6 +114,7 @@ export default async function DiscoverPage({
               <FilterPanel locale={locale} tags={tags} params={pm} variant="sheet" />
             </MobileFilters>
 
+            <FocusSearchResults />
             <div id="discover-results" tabIndex={-1} className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2 text-[13px] text-ink-600">
               <span role="status">{unavailable ? "" : t.projectUnit(total)}</span>
               <div className="flex items-center gap-2">

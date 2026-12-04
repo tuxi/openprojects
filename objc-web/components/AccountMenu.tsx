@@ -27,9 +27,9 @@ export function AccountMenu({ locale }: { locale: string }) {
   }
 
   return (
-    <div className="relative flex items-center gap-2">
-      <Link href={loginHref(locale)} className="ui-button whitespace-nowrap !min-h-11 !px-2.5 !text-xs sm:!min-h-[34px]">{t.signIn}</Link>
-      <Link href={loginHref(locale, undefined, { register: true })} className="hidden whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-600 hover:bg-ink-50 hover:text-ink-900 sm:block">
+    <div className="relative flex items-center gap-0.5 md:gap-2">
+      <Link href={loginHref(locale)} className="ui-button whitespace-nowrap !min-h-11 !border-transparent !px-1.5 !text-xs md:!min-h-10 md:!px-3 md:!text-sm">{t.signIn}</Link>
+      <Link href={loginHref(locale, undefined, { register: true })} className="ui-button ui-primary hidden whitespace-nowrap !px-2.5 !text-xs min-[360px]:inline-flex md:!px-3 md:!text-sm">
         {ui.register}
       </Link>
       {session.status === "expired" ? <p role="status" className="account-panel px-3 py-2 text-xs text-ink-600">{ui.sessionExpired}</p> : null}
@@ -99,8 +99,8 @@ function SignedIn({ user, locale }: { user: User; locale: string }) {
           setOpenedAt(open ? null : pathname);
         }}>
         <span className="account-avatar" aria-hidden="true">{initial}</span>
-        <span className="hidden max-w-32 truncate sm:block">{name}</span>
-        <svg aria-hidden="true" className="hidden h-3 w-3 shrink-0 sm:block" viewBox="0 0 16 16" fill="none">
+        <span className="hidden max-w-24 truncate md:block lg:max-w-32">{name}</span>
+        <svg aria-hidden="true" className="hidden h-3 w-3 shrink-0 md:block" viewBox="0 0 16 16" fill="none">
           <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>

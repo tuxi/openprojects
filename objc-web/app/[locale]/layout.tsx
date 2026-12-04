@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GlobalSearch } from "@/components/GlobalSearch";
 import { Header } from "@/components/Header";
 import { WebSession } from "@/components/WebSession";
 import { brandCampaign, getDict } from "@/lib/i18n";
@@ -29,8 +30,10 @@ export default async function LocaleLayout({
   return (
     <div lang={locale} className="flex min-h-screen flex-col">
       <WebSession>
-        <Header locale={locale} />
-        <main className="site-wrap flex-1 pb-10">{children}</main>
+        <GlobalSearch locale={locale}>
+          <Header locale={locale} />
+          <main className="site-wrap flex-1 pb-10">{children}</main>
+        </GlobalSearch>
       </WebSession>
       <footer className="border-t border-ink-200 bg-white">
         <div className="site-wrap flex flex-wrap items-center gap-x-4 gap-y-2 py-5 text-[11px] text-ink-400">
