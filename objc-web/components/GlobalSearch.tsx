@@ -24,7 +24,7 @@ export function GlobalSearchTrigger({ locale }: { locale: string }) {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="size-[18px] shrink-0" aria-hidden="true">
         <circle cx="10.5" cy="10.5" r="5.8" /><path d="m15 15 4.4 4.4" />
       </svg>
-      <span className="hidden md:block">{ui.globalSearch}</span>
+      <span className="hidden md:block">{ui.searchTrigger}</span>
       <kbd aria-hidden="true" className="ml-auto hidden rounded border border-ink-200 bg-white px-1.5 text-xs font-normal md:block">/</kbd>
     </button>
   );

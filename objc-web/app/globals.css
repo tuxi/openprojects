@@ -58,6 +58,7 @@
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
   .page-title { font-size: clamp(2rem, 5vw, 4.3rem); font-weight: 770; letter-spacing: -.065em; line-height: 1.06; overflow-wrap: anywhere; }
   .discover-title { text-wrap: balance; font-size: clamp(2rem, 4.3vw, 3.625rem); font-weight: 790; letter-spacing: -.075em; line-height: 1.08; }
+  .discover-title:lang(en) { font-weight: 730; letter-spacing: -.045em; }
   .design-state { @apply rounded-lg bg-ink-50 px-5 py-10 text-center; }
   .project-results { container-type: inline-size; min-width: 0; }
   .category-rail { position: relative; min-width: 0; }
@@ -85,7 +86,7 @@
   .header-search {
     display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
     width: 44px; min-height: 44px; border: 1px solid transparent; border-radius: var(--radius);
-    color: var(--muted); font-size: .8125rem; font-weight: 650;
+    color: var(--muted); font-size: .8125rem; font-weight: 650; white-space: nowrap;
   }
   .header-search:hover { background: var(--surface-muted); }
   .header-search:active { background: var(--brand-soft); color: var(--brand); }
